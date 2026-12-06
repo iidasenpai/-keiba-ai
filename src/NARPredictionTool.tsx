@@ -169,6 +169,34 @@ const normalizeLearningAppliedFlag = (race:any) => {
   return race;
 };
 
+// ---- かわいいピクセル馬（ドット絵・装飾専用。中央版JRA-AIと共通デザイン） ----
+const PIXEL_HORSE_ROWS = [
+  "..........................",
+  "....................B.....",
+  "...................BB.....",
+  "..................BBBB....",
+  ".................MBEBB....",
+  "................MBBBBBB...",
+  "...............MBBBBB.....",
+  "..............MBBBB.......",
+  "..M..........MBBBBBB......",
+  ".MMM.......BBBBBBBBBB.....",
+  "..MMMMBBBBBBBBBBBBBBB.....",
+  "....BBBBBBBBBBBBBBBBBB....",
+  ".....BBBBBBBBBBBBBBBB.....",
+  ".....BB...BB....BB...BB...",
+  ".....BB...BB....BB...BB...",
+  ".....BB...BB....BB...BB...",
+  ".....BB...BB....BB...BB...",
+  "....MMM...MMM...MMM...MMM.",
+];
+const PIXEL_HORSE_COLORS: { [key: string]: string } = { B: "#cf8438", M: "#6e4520", E: "#2a1a0c" };
+const PixelHorse = ({ size = 34 }: { size?: number }) => (
+  <svg className="pixel-horse" width={size} height={Math.round((size * 18) / 26)} viewBox="0 0 26 18" aria-hidden="true" shapeRendering="crispEdges">
+    {PIXEL_HORSE_ROWS.map((row, y) => row.split("").map((c, x) => PIXEL_HORSE_COLORS[c] ? <rect key={`${x}-${y}`} x={x} y={y} width={1.02} height={1.02} fill={PIXEL_HORSE_COLORS[c]} /> : null))}
+  </svg>
+);
+
 const PerformanceDashboard=lazy(()=>import('./PerformanceDashboard'));
 export default function NARPredictionTool() {
   const [batchInbox,setBatchInbox]=useState<any>(null);
@@ -222,6 +250,9 @@ export default function NARPredictionTool() {
   const [activeSavedRaceId, setActiveSavedRaceId] = useState<string | null>(null);
   const [reviewRaceId, setReviewRaceId] = useState<string | null>(null);
   const [workspaceView,setWorkspaceView]=useState<'race'|'performance'>('race');
+  const [nightMode,setNightMode]=useState(false);
+  const [evidenceOpen,setEvidenceOpen]=useState(false);
+  const [uncertaintyOpen,setUncertaintyOpen]=useState(false);
   const [analysisTab, setAnalysisTab] = useState<"review"|"conditions"|"backtest">("review");
   const [resultOrderInput, setResultOrderInput] = useState("");
   const [learningHistory, setLearningHistory] = useState<any[]>([]);
@@ -3577,9 +3608,9 @@ export default function NARPredictionTool() {
   if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">保存データを読み込んでいます。画面を閉じずにお待ちください。</p><p className="mt-2 text-xs">起動修正2・2026年11月7日</p></main>;
 
   return (
-    <div className="nar-app min-h-screen text-gray-900 pb-16">
+    <div className={`nar-app min-h-screen text-gray-900 pb-16${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true">N</span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>今日の予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       <section className="race-workspace" hidden={workspaceView!=='race'}>
@@ -3626,9 +3657,9 @@ export default function NARPredictionTool() {
         <label className="block mt-2">日付のある近走の半減期間：<input aria-label="近走半減期間" type="number" min="1" max="52" value={decayScale} onChange={e=>setDecayScale(Math.max(1,Math.min(52,Number(e.target.value)||8)))} className="w-16 border" />週。日付なしは出走順で評価。</label>
       </div>
 
-      <details className="mx-3 mt-3 rounded-xl border bg-white p-3"><summary className="text-xs font-bold">指数の根拠・転入回数（分かる項目だけ）</summary><div className="text-[11px] mt-2">実測回数・最高指数の日付を記録。転入回数が不明なら直近5走からの推定と表示します。空欄を埋める必要はありません。</div><div className="overflow-x-auto"><table className="text-xs"><thead><tr><th>馬番・馬名</th><th>最高指数の日付</th><th>最高の馬場</th><th>距離実測本数</th><th>コース実測本数</th><th>転入後地方出走数</th><th>出走状態</th></tr></thead><tbody>{horses.map(h=><tr key={h.id}><td className="p-2 whitespace-nowrap">{h.umaban} {h.name}</td><td><input type="date" className="border p-1" value={h.bestDate||''} onChange={e=>updateHorse(h.id,'bestDate',e.target.value)}/></td><td><select className="border p-1" value={h.bestSurface||''} onChange={e=>updateHorse(h.id,'bestSurface',e.target.value)}><option value="">未確認</option><option>ダート</option><option>芝</option></select></td>{['distSamples','courseSamples','narStartsSinceTransfer'].map(key=><td key={key}><input className="border p-1 w-16" inputMode="numeric" value={h[key]??''} onChange={e=>updateHorse(h.id,key,e.target.value)}/></td>)}<td><select className="border p-1" value={h.raceStatus||''} onChange={e=>updateHorse(h.id,'raceStatus',e.target.value)}><option value="">出走予定</option><option>取消</option><option>除外</option></select></td></tr>)}</tbody></table></div></details>
+      <DeferredDetails open={evidenceOpen} onOpenChange={setEvidenceOpen} className="mx-3 mt-3 rounded-xl border bg-white p-3" summary={<span className="text-xs font-bold">指数の根拠・転入回数（分かる項目だけ）</span>}>{()=>(<><div className="text-[11px] mt-2">実測回数・最高指数の日付を記録。転入回数が不明なら直近5走からの推定と表示します。空欄を埋める必要はありません。</div><div className="overflow-x-auto"><table className="text-xs"><thead><tr><th>馬番・馬名</th><th>最高指数の日付</th><th>最高の馬場</th><th>距離実測本数</th><th>コース実測本数</th><th>転入後地方出走数</th><th>出走状態</th></tr></thead><tbody>{horses.map(h=><tr key={h.id}><td className="p-2 whitespace-nowrap">{h.umaban} {h.name}</td><td><input type="date" className="border p-1" value={h.bestDate||''} onChange={e=>updateHorse(h.id,'bestDate',e.target.value)}/></td><td><select className="border p-1" value={h.bestSurface||''} onChange={e=>updateHorse(h.id,'bestSurface',e.target.value)}><option value="">未確認</option><option>ダート</option><option>芝</option></select></td>{['distSamples','courseSamples','narStartsSinceTransfer'].map(key=><td key={key}><input className="border p-1 w-16" inputMode="numeric" value={h[key]??''} onChange={e=>updateHorse(h.id,key,e.target.value)}/></td>)}<td><select className="border p-1" value={h.raceStatus||''} onChange={e=>updateHorse(h.id,'raceStatus',e.target.value)}><option value="">出走予定</option><option>取消</option><option>除外</option></select></td></tr>)}</tbody></table></div></>)}</DeferredDetails>
 
-      <details className="mx-3 mt-3 rounded-xl border bg-white p-3 text-xs"><summary className="font-bold">入力の根拠・不確実性を確認</summary><p className="mt-2">馬体重・増減は採点対象外。自動学習は同版・発走前固定済みの結果のみ。旧記録は保持し、係数は新しい版で1.0から検証します。</p><p className="mt-1">クラス：{raceClass||'未確認'}／新しい版の学習対象：{learningRaces.length}R。品質点は入力の充足で、的中確率ではありません。</p>{horses.filter(h=>!nonStarter(h)).map(h=><div key={h.id} className="border-t mt-2 pt-2"><strong>{h.umaban} {h.name}</strong><p>{uncertainty(h,{raceDate,scheduledStart,distance,surface,raceClass}).join('／')||'追加の不足表示なし（好走保証ではありません）'}</p></div>)}</details>
+      <DeferredDetails open={uncertaintyOpen} onOpenChange={setUncertaintyOpen} className="mx-3 mt-3 rounded-xl border bg-white p-3 text-xs" summary={<span className="font-bold">入力の根拠・不確実性を確認</span>}>{()=>(<><p className="mt-2">馬体重・増減は採点対象外。自動学習は同版・発走前固定済みの結果のみ。旧記録は保持し、係数は新しい版で1.0から検証します。</p><p className="mt-1">クラス：{raceClass||'未確認'}／新しい版の学習対象：{learningRaces.length}R。品質点は入力の充足で、的中確率ではありません。</p>{horses.filter(h=>!nonStarter(h)).map(h=><div key={h.id} className="border-t mt-2 pt-2"><strong>{h.umaban} {h.name}</strong><p>{uncertainty(h,{raceDate,scheduledStart,distance,surface,raceClass}).join('／')||'追加の不足表示なし（好走保証ではありません）'}</p></div>)}</>)}</DeferredDetails>
       <div id="import-section" className="section-marker"><span className="eyebrow">IMPORT & REVIEW</span><h2>データの読み込み</h2></div>
       <BatchImportPanel records={savedRaces} inbox={batchInbox} onImport={data=>{setBatchInbox(data);setBatchSummary(null);}} onOpen={applySourceDraft} onRun={startBatchPrediction} ready={loaded&&storageReady&&!batchTask} summary={batchSummary} />
       <ModelComparisonPanel records={savedRaces} />
@@ -4181,7 +4212,7 @@ export default function NARPredictionTool() {
       </div>
       </section>
       </fieldset>
-      <footer className="workspace-footer"><span>NAR NOTE</span><p>予想と結果を記録して、自分の得意を知る。</p><button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}>先頭へ ↑</button></footer>
+      <footer className="workspace-footer"><PixelHorse size={24}/><span>NAR NOTE</span><p>予想と結果を記録して、自分の得意を知る。</p><button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}>先頭へ ↑</button></footer>
       {batchTask&&<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div className="rounded-xl bg-white p-5 text-sm"><p>一括予想・保存中 {batchTask.index+1} / {batchTask.drafts.length}</p><p className="mt-2">完了まで画面を開いたままにしてください。</p><button onClick={()=>{batchCancel.current=true;}} className="mt-3 rounded border px-4 py-2">現在の保存後に中止</button></div></div>}
     </div>
   );

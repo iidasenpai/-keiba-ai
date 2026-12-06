@@ -5,15 +5,17 @@ import {prepareBatch} from './sourceImport';
 export default function BatchImportPanel({inbox,onImport,onOpen,onRun,ready,summary,records}:{inbox:any,onImport:(raw:any)=>void,onOpen:(draft:any)=>void,onRun:(drafts:any[],options?:any)=>void,ready:boolean,summary:any,records:any[]}){
  const labels={race:'出馬表',form:'詳細',standard:'標準指数',recent:'近5走',training:'調教',comment:'厩舎コメント'};
  const [error,setError]=useState(''),[reading,setReading]=useState(false),[allowIncomplete,setAllowIncomplete]=useState(false),[allowIncompleteDetails,setAllowIncompleteDetails]=useState(false);
+ const [open,setOpen]=useState(false);
  const batch=useMemo(()=>{try{return inbox?prepareBatch(inbox):null;}catch{return null;}},[inbox]);
- const plans=useMemo(()=>new Map((batch?.drafts||[]).map(d=>[d.key,planDraftUpdate(records,d)])),[records,batch]);
+ const plans=useMemo(()=>open&&batch?new Map(batch.drafts.map(d=>[d.key,planDraftUpdate(records,d)])):new Map(),[records,batch,open]);
  const plan=(d:any)=>plans.get(d.key) as any;
  const read=async(e:any)=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;setReading(true);setError('');try{
   if(f.size>32000000)throw Error('32MB以内のファイルを選んでください');
   const raw=JSON.parse(await f.text());prepareBatch(raw);setAllowIncomplete(false);setAllowIncompleteDetails(false);onImport(raw);
  }catch(e){setError('読み込めません：'+e.message);}finally{setReading(false);}};
  return <section className="mx-3 mt-3 rounded-xl border border-sky-200 bg-white p-3 text-xs">
-  <div className="font-black text-sky-900">一括予想ファイルを読み込む</div>
+  <button type="button" className="w-full text-left font-black text-sky-900" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>一括予想ファイルを読み込む {open?'▲':'▼'}</button>
+  {open&&<>
   <p className="my-2 text-gray-600">ChatGPTから受け取ったJSONファイルを選びます。予想はこのアプリの現在の設定・ロジックで計算します。</p>
   <input aria-label="一括予想ファイル" type="file" accept=".json,application/json" onChange={read} disabled={reading||!ready}/>
   {error&&<p role="alert" className="mt-2 text-red-700">{error}</p>}
@@ -31,5 +33,6 @@ export default function BatchImportPanel({inbox,onImport,onOpen,onRun,ready,summ
    {batch.errors.map(e=><p key={e.key} className="mt-1 text-red-700">{e.track}{e.raceNo}R：{e.message}</p>)}
   </>}
   {summary&&<div role="status" className="mt-3 border-t pt-2"><strong>今回の処理：保存{summary.results.filter(r=>r.ok).length}件 / 処理{summary.results.length}件{summary.cancelled?'（中止）':''}</strong><p>未処理{summary.total-summary.results.length}件</p>{summary.results.map((r,i)=><p key={i} className={r.ok?'text-green-800':'text-amber-800'}>{r.label}：{r.ok?'予測を固定して保存':r.error}</p>)}</div>}
+  </>}
  </section>;
 }

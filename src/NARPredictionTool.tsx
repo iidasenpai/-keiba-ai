@@ -249,7 +249,7 @@ export default function NARPredictionTool() {
   const [resultEntryMode, setResultEntryMode] = useState(false);
   const [activeSavedRaceId, setActiveSavedRaceId] = useState<string | null>(null);
   const [reviewRaceId, setReviewRaceId] = useState<string | null>(null);
-  const [workspaceView,setWorkspaceView]=useState<'race'|'performance'>('race');
+  const [workspaceView,setWorkspaceView]=useState<'race'|'prediction'|'performance'>('race');
   const [nightMode,setNightMode]=useState(false);
   const [evidenceOpen,setEvidenceOpen]=useState(false);
   const [uncertaintyOpen,setUncertaintyOpen]=useState(false);
@@ -3608,11 +3608,43 @@ export default function NARPredictionTool() {
   if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">保存データを読み込んでいます。画面を閉じずにお待ちください。</p><p className="mt-2 text-xs">起動修正2・2026年11月7日</p></main>;
 
   return (
-    <div className={`nar-app min-h-screen text-gray-900 pb-16${nightMode?' night':''}`}>
+    <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
       <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
-      <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>今日の予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
+      <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
+      {workspaceView==='prediction'&&(
+      <section className="race-workspace prediction-workspace">
+      <div className="race-intro"><div><span className="eyebrow">PREDICTION / 印と順位</span><h1>予想</h1><p>{raceDate||'開催日を選択'} <span>／</span> {track} {raceNo}R {raceName&&`${raceName} `}{distance&&`${distance}m`}{going&&` ／ 馬場 ${going}`}</p></div><button className="insight-link" onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力へ戻る <span>↗</span></button></div>
+      {raceAnalytics.marked.length > 0 ? (<>
+        <div className="mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
+          <div className="mb-2 flex items-center justify-between gap-2"><div><div className="font-black text-indigo-900">🎯 本予想（印・順位）</div><div className="mt-0.5 text-[10px] text-gray-400">順位は基礎点と近走指数の平均（ブレンド）で決定。13頭以上は8頭まで印を表示（保存済みレースは保存時の計算のまま）</div></div><div className="shrink-0 text-[10px] font-bold text-indigo-500">印順</div></div>
+          <div className="space-y-2">
+            {raceAnalytics.marked.map((h)=><div key={`pred-card-${h.id}`} className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+              <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-black text-gray-700">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-600"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}<span>期待値 <b>{h._valueScore}</b></span></div></div></div>
+            </div>)}
+          </div>
+        </div>
+        <div className="mx-3 mt-3 rounded-xl border border-rose-200 bg-white p-3 shadow-sm">
+          <div className="font-black text-rose-900">🌊 波乱度</div>
+          <div className="mt-1 flex items-end gap-2"><span className="text-4xl font-black text-rose-600">{raceAnalytics.chaos}</span><span className="pb-1 text-lg font-black">{raceAnalytics.label}</span></div>
+          <div className="mt-2 h-2 overflow-hidden rounded bg-gray-100"><div className="h-full bg-rose-500" style={{width:`${raceAnalytics.chaos}%`}} /></div>
+          <div className="mt-2 space-y-1 text-[11px] text-gray-600">{raceAnalytics.reasons.slice(0,4).map((r)=><div key={r}>・{r}</div>)}</div>
+          {raceAnalytics.bets.length > 0 && <div className="mt-3 rounded-lg bg-amber-50 p-2"><div className="text-[11px] font-black text-amber-900">参考買い目</div>{raceAnalytics.bets.map((b)=><div key={b} className="mt-1 text-xs font-bold text-amber-800">{b}</div>)}</div>}
+        </div>
+        <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
+        <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock}/>
+        <p className="mx-3 mt-3 text-[10px] leading-relaxed text-gray-500">展開予想図と全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
+      </>) : (
+        <div className="performance-empty mx-3 mt-3">
+          <span>🎯</span>
+          <h3>まだ予想が表示できません</h3>
+          <p>「入力」タブでレース情報と出馬表（指数）を入力すると、ここに本予想の印・順位と各馬の要点がまとめて表示されます。</p>
+          <button className="quiet-button" onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力タブへ</button>
+        </div>
+      )}
+      </section>
+      )}
       <section className="race-workspace" hidden={workspaceView!=='race'}>
       <div className="race-intro"><div><span className="eyebrow">TODAY'S RACE / 予想ノート</span><h1>今日の予想</h1><p>{raceDate||'開催日を選択'} <span>／</span> {track} {raceNo}R {distance&&`${distance}m`}</p></div><button className="insight-link" onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>会場・距離の得意を探す <span>↗</span></button></div>
       <div className="race-shortcuts" aria-label="予想画面の移動">{[['race-section','レース設定'],['input-section','テキスト入力'],['result-section','予想'],['horses-section','全頭一覧']].map(([id,label])=><button key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'})}>{label}</button>)}<span>{horses.length}頭を比較</span></div>

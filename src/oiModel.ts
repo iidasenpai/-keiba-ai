@@ -6,7 +6,11 @@ const median=(xs:number[])=>{const s=[...xs].sort((a,b)=>a-b);return s.length%2?
 const OI_MARKS=['◎','○','▲','△','△','☆','☆','☆'];
 // 専用方式（近走指数のみ）で採点・順位付けした行を返す。1200/1600mの本採用と、
 // 対象外距離での「参考順位」の算出で同じ計算を使う。
-function specialistRows(horses:any[],meta:any){
+// 会場別専用モデルの共通テンプレートでもあるため export する（venueModel.ts が利用）。
+// テンプレートの定義: ①近走指数中心 ②補正・学習・市場を混ぜない
+// ③上位2頭は勝ちスコア、以下は複勝スコア（13頭以上では同馬場近走中央値を0.15混ぜる）
+// ④同点は馬番順のみ。
+export function specialistRows(horses:any[],meta:any){
  const at=Date.parse(meta.scheduledStart||meta.referenceAt||''),activeN=horses.filter(h=>!nonStarter(h)).length;
  const rows=horses.map(h=>{
   const recent=finite(h._recentIndex),runs=(Array.isArray(h.recentRuns)?h.recentRuns:[]).slice(0,5).filter(r=>finite(r.index)!==null&&r.surface===meta.surface&&(!(r.date||r.raceDate)||Number.isFinite(at)&&Date.parse((r.date||r.raceDate)+'T00:00:00+09:00')<at));

@@ -3401,6 +3401,41 @@ export default function NARPredictionTool() {
     flash(forResult ? "保存済みレースを読み込みました。1着-2着-3着の馬番を入力してください" : "保存済みレースを読み込みました");
   };
 
+  // 予想タブ内の階層ナビ（会場→レース番号）。保存データから組み立てる表示専用の索引で、
+  // 実際の選択は loadSavedRace に委ねるため、入力タブ側のレース選択と常に一致する。
+  const predNav = useMemo(() => {
+    const raceNoOf = (r:any):number|null => {
+      const direct = Number(r.raceNo);
+      if (Number.isFinite(direct) && direct >= 1 && direct <= 12) return direct;
+      const m = String(r.raceNo || r.raceName || "").match(/(?:^|\D)(1[0-2]|[1-9])(?:R)?(?:\D|$)/);
+      return m ? Number(m[1]) : null;
+    };
+    const dated = savedRaces.filter((r:any)=>/^\d{4}-\d{2}-\d{2}$/.test(r.raceDate||""));
+    const dates = [...new Set(dated.map((r:any)=>r.raceDate))].sort();
+    // 表示中レースの日付に保存があればその日、なければ保存データの直近日を対象にする
+    const anchor = raceDate && dates.includes(raceDate) ? raceDate : (dates[dates.length-1] || "");
+    const byTrack = new Map<string, Map<number, any>>();
+    dated.filter((r:any)=>r.raceDate===anchor).forEach((r:any)=>{
+      const t = normalizeTrackName(r.track); const n = raceNoOf(r);
+      if (!t || n===null) return;
+      if (!byTrack.has(t)) byTrack.set(t, new Map());
+      const races = byTrack.get(t)!;
+      if (!races.has(n)) races.set(n, r); // savedRaces は新しい順なので、同一キーは最新を優先
+    });
+    const tracks = NAR_TRACKS.filter((t)=>byTrack.has(t));
+    return { anchor, tracks, byTrack };
+  }, [savedRaces, raceDate]);
+  const predNavCurrent = predNav.anchor && predNav.anchor===raceDate ? normalizeTrackName(track) : "";
+  const predNavTrack = predNavCurrent && predNav.tracks.includes(predNavCurrent) ? predNavCurrent : (predNav.tracks[0] || "");
+  const predNavRaces: [number, any][] = predNavTrack ? [...(predNav.byTrack.get(predNavTrack)?.entries() || [])].sort((a,b)=>a[0]-b[0]) : [];
+  const goPredVenue = (t:string) => {
+    const races = predNav.byTrack.get(t);
+    if (!races || !races.size) return;
+    const cur = Number(raceNo);
+    const target = (Number.isFinite(cur) && races.get(cur)) || [...races.entries()].sort((a,b)=>a[0]-b[0])[0][1];
+    if (target && target.id !== activeSavedRaceId) loadSavedRace(target, false);
+  };
+
   const applyHistoryDetails = async (zip:any, restore:boolean) => {
     if (automaticSave.current) await automaticSave.current;
     if (!storageReady || committing.current) throw new Error('保存処理中です。完了後に再試行してください');
@@ -3625,6 +3660,18 @@ export default function NARPredictionTool() {
       {workspaceView==='prediction'&&(
       <section className="race-workspace prediction-workspace">
       <div className="race-intro"><div><span className="eyebrow">PREDICTION / 印と順位</span><h1>予想</h1><p>{raceDate||'開催日を選択'} <span>／</span> {track} {raceNo}R {raceName&&`${raceName} `}{distance&&`${distance}m`}{going&&` ／ 馬場 ${going}`}</p></div><button className="insight-link" onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力へ戻る <span>↗</span></button></div>
+      {predNav.tracks.length>0&&(
+      <div className="pred-nav mx-3 mt-3">
+        <div className="pred-nav-head"><span className="pred-nav-label">会場・レースを選ぶ</span><span className="pred-nav-date">{predNav.anchor}{predNav.anchor!==raceDate&&' の保存データから表示'}</span></div>
+        <div className="pred-nav-row" role="tablist" aria-label="会場">
+          {predNav.tracks.map((t)=><button key={t} type="button" role="tab" className="pred-chip" aria-current={t===predNavCurrent?'true':undefined} onClick={()=>goPredVenue(t)}>{t}</button>)}
+        </div>
+        {predNavRaces.length>0&&(
+        <div className="pred-nav-row races" role="tablist" aria-label="レース番号">
+          {predNavRaces.map(([n,r])=><button key={n} type="button" role="tab" className="pred-chip race" aria-current={(r.id===activeSavedRaceId||(predNavTrack===predNavCurrent&&predNavCurrent!==''&&n===Number(raceNo)))?'true':undefined} title={r.raceName||undefined} onClick={()=>{if(r.id!==activeSavedRaceId)loadSavedRace(r,false);}}>{n}R</button>)}
+        </div>)}
+      </div>
+      )}
       {raceAnalytics.marked.length > 0 ? (<>
         <div className="mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
           <div className="mb-2 flex items-center justify-between gap-2"><div><div className="font-black text-indigo-900">🎯 本予想（印・順位）</div><div className="mt-0.5 text-[10px] text-gray-400">順位は基礎点と近走指数の平均（ブレンド）で決定。13頭以上は8頭まで印を表示（保存済みレースは保存時の計算のまま）</div></div><div className="shrink-0 text-[10px] font-bold text-indigo-500">印順</div></div>

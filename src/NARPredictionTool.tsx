@@ -35,6 +35,7 @@ import {planResultImport} from './resultImport';
 import {indexFields,prepareBatch} from './sourceImport';
 import {snapshotFromHorses,mergeMarketSnapshots,keepExistingMarketOnHorses,marketSourceEntry} from './marketSnapshot';
 import { clone, resultIssues, predictionView, sameField, orderedPrediction, chronological, makeLock, applyResult, mergeImport, abSummary } from "./raceIntegrity";
+import { advanceBatchFlush } from './batchPersist';
 
 // ---- 地方競馬 8枠カラー ----
 const WAKU_COLORS = {
@@ -208,6 +209,11 @@ export default function NARPredictionTool() {
   const [batchSummary,setBatchSummary]=useState<any>(null);
   const batchCancel=useRef(false);
   const batchSaving=useRef('');
+  // 一括読み込み中は全件アーカイブ書き込みを数レースごとにまとめる（batchPersist.ts）。
+  // batchRunning: 自動保存がバッチ途中で全件書き込みを割り込ませないための印。
+  // deferredPersist: メモリ上は保存済みだが、まだストレージへ書いていないレースがあるか。
+  const batchRunning=useRef(false);
+  const deferredPersist=useRef(false);
   const [raceName, setRaceName] = useState("");
   const [raceNo, setRaceNo] = useState("1");
   const [track, setTrack] = useState("大井");
@@ -288,11 +294,19 @@ export default function NARPredictionTool() {
   const validHistory = useMemo(() => savedRaces.filter(r=>r.status==='completed'&&!resultIssues(r).length).map(predictionView),[savedRaces]);
   const learningRaces = useMemo(() => learningOn ? eligibleHistory(validHistory,new Date(Math.min(Date.now(),scheduledStart?Date.parse(scheduledStart):raceDate?Date.parse(raceDate+'T00:00:00+09:00'):Date.now())).toISOString(),activeSavedRaceId||undefined).filter(r=>verifiedBeforeStart(r)&&learningCompatible(r.predictionLock,predictionBuild)).map(r=>({...r,horses:r.horses.filter(h=>!nonStarter(h))})) : [],[validHistory,learningOn,scheduledStart,raceDate,activeSavedRaceId,predictionBuild]);
   const abVerification = useMemo(() => analysisOpen ? abSummary(savedRaces) : {count:0,a:0,b:0}, [savedRaces,analysisOpen]);
-  const persist = async (nextRaces: any[], statePatch: any = {}) => {
+  const persist = async (nextRaces: any[], statePatch: any = {}, options: any = {}) => {
     const state = { ...live.current.state, ...statePatch };
     if (new Set(nextRaces.map(r => r.id)).size !== nextRaces.length) throw new Error('保存IDの重複を検出しました');
     const nextIds = new Set(nextRaces.map(r=>r.id));
     if (live.current.savedRaces.some((r: any) => !nextIds.has(r.id))) throw new Error('既存レースを消す保存はできません');
+    if (options?.deferWrite) {
+      // 一括読み込みの途中：メモリ上の保存だけ進め、全件アーカイブの
+      // 圧縮・書き込みは数レースごと／終了時の flushDeferredPersist にまとめる。
+      // 計算に使う savedRaces の中身は従来と同一で、印には影響しない。
+      live.current = { state, savedRaces: nextRaces };
+      deferredPersist.current = true;
+      return;
+    }
     const revision = storageRevision.current;
     const snapshot = { schemaVersion: 3, revision: revision+1, updatedAt: new Date().toISOString(), state, archiveKey:'nar-saved-races' };
     const values:any = { [SNAPSHOT_KEY]: JSON.stringify(snapshot), 'nar-tool-state': JSON.stringify(state) };
@@ -303,6 +317,22 @@ export default function NARPredictionTool() {
     archiveWritten.current = nextRaces;
     storageRevision.current = revision+1;
     live.current = { state, savedRaces: nextRaces };
+    deferredPersist.current = false;
+  };
+
+  // 遅延させた保存を実際にストレージへ書く。未保存が無ければ何もしない。
+  // 失敗してもメモリ上のレースは保持され、deferredPersist が残るため
+  // 自動保存が再試行する（archiveWritten は成功時にだけ進む）。
+  const flushDeferredPersist = async (): Promise<{ok:boolean;error?:string}> => {
+    if (!deferredPersist.current) return { ok:true };
+    if (committing.current) return { ok:false, error:'別の保存処理中です。完了後に再試行してください' };
+    committing.current = true;
+    try {
+      await persist(live.current.savedRaces);
+      return { ok:true };
+    } catch (e) {
+      return { ok:false, error:e instanceof Error ? e.message : '保存に失敗しました' };
+    } finally { committing.current = false; }
   };
 
   // ---- 永続化 ----
@@ -388,7 +418,11 @@ export default function NARPredictionTool() {
 
   useEffect(() => {
     if (!loaded || !storageReady) return;
-    const t = setTimeout(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const run = () => {
+      // 一括読み込み中は割り込まない（全件書き込みは分割保存に任せる）。
+      // バッチ終了後に未保存が残っていれば、ここで再試行される。
+      if (batchRunning.current) { t = setTimeout(run, 1000); return; }
       if (committing.current) return;
       committing.current = true;
       automaticSave.current = (async () => {
@@ -396,7 +430,8 @@ export default function NARPredictionTool() {
         catch (e) { setStatus(`自動保存に失敗しました。入力と既存レースは保持しています。「レースを保存」で再試行できます: ${e instanceof Error ? e.message : '保存領域エラー'}`); }
         finally { committing.current = false; automaticSave.current = null; }
       })();
-    }, 400);
+    };
+    t = setTimeout(run, 400);
     return () => clearTimeout(t);
   }, [loaded, storageReady, raceName, raceNo, track, surface, distance, going, raceClass, paceType, learningOn, learned, historyCount, learningHistory, horses, weights, agariBonus, oddsOn, decayScale, oddsStrength, savedRaces, scanText, raceDate, startTime, sourceName, sourceRaceId, marketOn, revisionOf, batchInbox]);
 
@@ -3344,7 +3379,7 @@ export default function NARPredictionTool() {
       snapshot.predictedAt = snapshot.predictionLock.lockedAt;
       snapshot.status = 'pending';
       const next = [snapshot,...live.current.savedRaces.filter((r:any)=>r.id!==id)];
-      await persist(next);
+      await persist(next, {}, { deferWrite: !!options?.deferPersist });
       setSavedRaces(next); setActiveSavedRaceId(id); setResultEntryMode(false);
       flash(replacing?'新しい入力で再予想を保存しました。変更前の固定予想は履歴に残っています':'事前予測を固定して保存しました');
       return {ok:true,id};
@@ -3606,14 +3641,24 @@ export default function NARPredictionTool() {
 
   const startBatchPrediction = (drafts, options:any = {}) => {
     if(batchTask || !storageReady)return;
-    batchCancel.current=false;setBatchSummary(null);
-    setBatchTask({id:crypto.randomUUID(),drafts,options,index:0,phase:'load',results:[]});
+    batchCancel.current=false;batchRunning.current=true;setBatchSummary(null);
+    setBatchTask({id:crypto.randomUUID(),drafts,options,index:0,phase:'load',results:[],sinceFlush:0});
   };
   useEffect(()=>{
     if(!batchTask)return;
     const task=batchTask,draft=task.drafts[task.index];
-    const finish=(results,cancelled=false)=>{setBatchSummary({total:task.drafts.length,results,cancelled});setBatchTask(null);};
-    if(batchCancel.current){finish(task.results,true);return;}
+    // 終了・中止のどちらでも、遅延させた保存を最後に1回書いてから閉じる。
+    const finish=async(results,cancelled=false)=>{
+      let finalResults=results;
+      if(deferredPersist.current){
+        const flushed=await flushDeferredPersist();
+        if(!flushed.ok)finalResults=[...results,{ok:false,label:'保存',error:`計算済みレースの保存に失敗しました（画面上には保持されています。自動保存が再試行します）: ${flushed.error}`}];
+      }
+      batchRunning.current=false;
+      setBatchSummary({total:task.drafts.length,results:finalResults,cancelled});
+      setBatchTask(null);
+    };
+    if(batchCancel.current){void finish(task.results,true);return;}
     if(task.phase==='load'){
       applySourceDraft(draft);
       setBatchTask({...task,phase:'save'});
@@ -3628,11 +3673,19 @@ export default function NARPredictionTool() {
       else if(missingSupplemental(draft).length&&!task.options?.allowIncomplete)result={ok:false,error:'調教・厩舎コメントが未取得です。補完版を読み込むか、未取得を承知して保存を選んでください'};
       else if(!draft.meta.startTime)result={ok:false,error:'発走時刻が未取得のため、一括保存しませんでした'};
       else if(sourceRaceId!==draft.sourceRaceId || raceDate!==draft.meta.raceDate || track!==draft.meta.track || raceNo!==draft.meta.raceNo || horses.length!==draft.sources.race.roster.length)result={ok:false,error:'入力の反映を確認できず保存しませんでした'};
-      else result=await saveRaceForLater({updateDraft:task.options?.updateExisting&&savedForDraft(live.current.savedRaces,draft).length?draft:null,fingerprint:sourceFingerprint(draft)}) || {ok:false,error:'保存処理中または保存領域が未準備です。再試行してください'};
+      else result=await saveRaceForLater({updateDraft:task.options?.updateExisting&&savedForDraft(live.current.savedRaces,draft).length?draft:null,fingerprint:sourceFingerprint(draft),deferPersist:true}) || {ok:false,error:'保存処理中または保存領域が未準備です。再試行してください'};
       const results=[...task.results,{...result,label:`${draft.meta.track}${draft.meta.raceNo}R`}];
-      if(batchCancel.current || task.index+1>=task.drafts.length)finish(results,batchCancel.current);
-      else setBatchTask({...task,index:task.index+1,phase:'load',results});
-    })().catch(e=>{finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
+      const isLast=task.index+1>=task.drafts.length;
+      const step=advanceBatchFlush({sinceFlush:task.sinceFlush||0},{success:!!result.ok,isLast,cancelled:batchCancel.current});
+      // 数レースごとの分割保存。失敗したらそこで止め、未保存分は
+      // メモリ保持＋自動保存の再試行に委ねる（計算を続けて未保存を増やさない）。
+      if(step.flush&&!isLast&&!batchCancel.current&&deferredPersist.current){
+        const flushed=await flushDeferredPersist();
+        if(!flushed.ok){await finish([...results,{ok:false,label:'保存',error:`途中の保存に失敗したため中止しました（計算済み分は画面上に保持され、自動保存が再試行します）: ${flushed.error}`}],true);return;}
+      }
+      if(batchCancel.current || isLast)await finish(results,batchCancel.current);
+      else setBatchTask({...task,index:task.index+1,phase:'load',results,sinceFlush:step.state.sinceFlush});
+    })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
   if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">保存データを読み込んでいます。画面を閉じずにお待ちください。</p><p className="mt-2 text-xs">起動修正2・2026年11月7日</p></main>;

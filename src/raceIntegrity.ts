@@ -9,6 +9,7 @@ import { snapshotFromHorses, lockMarketSnapshot } from './marketSnapshot';
 import { finite, MODEL_VERSION, MODEL_BUILD, modelRows, instant, nonStarter, validateFullResults } from './modelSafety';
 import {CONDITION_VERSION} from './conditionCandidate';
 import {PACE_CANDIDATE_VERSION,STYLE_FIXED_VERSION,STYLE_FIXED_BONUS,STYLE_FIXED_RULE} from './styleCandidate';
+import {SHADOW_CANDIDATES} from './shadowCandidates';
 export const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const number = finite;
 export function resultIssues(r: any): string[] {
@@ -81,7 +82,9 @@ export function makeLock(current: any[], modelA: any[], metadata: any, now: stri
     ...(['PaceAuto','PaceOff'] as const).reduce((acc:any,k)=>{if(Array.isArray(candidates[k])&&candidates[k].length)acc[k]={version:PACE_CANDIDATE_VERSION,rule:k==='PaceAuto'?'現行と同じ入力・同じ計算で、ペース種別だけAUTO(提供元のH/M/Sを使わない)にした比較候補。未採用。':'現行と同じ入力・同じ計算で、展開補正(paceAdj)だけ0にした比較候補。未採用。',predictions:rows(orderedPrediction(candidates[k])),diagnostics:candidates[k].map((h:any)=>({umaban:h.umaban,style:h.runningStyle||'',paceAdj:h._paceAdj}))};return acc;},{}),
     ...(Array.isArray(candidates.StyleFixed)&&candidates.StyleFixed.length?{StyleFixed:{version:STYLE_FIXED_VERSION,rule:STYLE_FIXED_RULE,bonus:STYLE_FIXED_BONUS,predictions:rows(orderedPrediction(candidates.StyleFixed)),diagnostics:candidates.StyleFixed.map((h:any)=>({umaban:h.umaban,...h.styleFixedEvidence}))}}:{}),
     ...(Array.isArray(candidates.Training)?{Training:{version:TRAINING_CANDIDATE_VERSION,rule:'現行の基礎・既存補正を維持し、構造化調教の候補補正のみ追加。今回の時計に紐づく短評分類±0.35、条件一致の時計比較は4頭以上で±0.25以内、合計±0.6。未取得・時計なし・前走以前・区間不明は時計補正0。未採用。',predictions:rows(orderedPrediction(candidates.Training)),diagnostics:candidates.Training.map(h=>({umaban:h.umaban,...h.trainingCandidateEvidence}))}}:{}),
-    ...(Array.isArray(candidates.Balanced)?{Balanced:{version:'balanced-v12.6',weights:[15,70,7.5,7.5],rule:'近走70・最高15・距離7.5・コース7.5。現モデルとは別の検証候補。',predictions:rows(orderedPrediction(candidates.Balanced)),diagnostics:candidates.Balanced.map(h=>({umaban:h.umaban,base:h._base,coreWeights:h._coreWeights,score:h._finalScore}))}}:{})
+    ...(Array.isArray(candidates.Balanced)?{Balanced:{version:'balanced-v12.6',weights:[15,70,7.5,7.5],rule:'近走70・最高15・距離7.5・コース7.5。現モデルとは別の検証候補。',predictions:rows(orderedPrediction(candidates.Balanced)),diagnostics:candidates.Balanced.map(h=>({umaban:h.umaban,base:h._base,coreWeights:h._coreWeights,score:h._finalScore}))}}:{}),
+    // シャドー候補（2026-12-11事前登録）: 本予想には影響しない記録のみ。
+    ...Object.fromEntries(SHADOW_CANDIDATES.filter(c=>Array.isArray(candidates[c.key])).map(c=>[c.key,{version:c.version,rule:c.rule,predictions:rows(orderedPrediction(candidates[c.key]).filter(h=>finite(h._finalScore)!==null))}]))
   } };
 }
 export function applyResult(record: any, inputField: any, order: string[], now: string): any {

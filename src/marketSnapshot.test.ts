@@ -20,7 +20,7 @@ describe('市場スナップショット',()=>{
   const captured=iso(-30*MIN),locked=iso(-10*MIN),start=iso(30*MIN);
   const s=buildMarketSnapshot({rows:full(),capturedAt:captured,siteUpdatedAt:iso(-31*MIN),sourceName:'netkeiba'});
   expect(s.status).toBe('complete');
-  expect(s.counts).toEqual({total:4,starters:4,scratched:0,withOdds:4,withPopularity:4,missing:0,invalid:0});
+  expect(s.counts).toEqual({total:4,starters:4,scratched:0,withOdds:4,withPopularity:4,missing:0,invalid:0,capped:0});
   expect(s.capturedAtBasis).toBe('declared');expect(s.siteUpdatedAtBasis).toBe('declared');
   expect(marketTiming(s,locked,start)).toBe('pre-start-verified');
   const locked_=lockMarketSnapshot(s,locked,start);

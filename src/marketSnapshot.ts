@@ -26,6 +26,22 @@ export function validOdds(v: any): number | null {
   return Number.isFinite(n) && n >= 1 && n < 10000 ? n : null;
 }
 
+// 表示上限値（999.9等）の検出。地方データでは999.9が最下位人気の表示上限として
+// 出現し（12/8船橋11R・12/10園田12R）、952.9等の本物の高オッズも存在するため、
+// 999以上だけを上限値として扱う。計算では999.9でキャップし、それ以上のダミー値
+// （9999等）が市場混合を歪めないようにする。レース全体をオッズなしにはしない
+// （上限値の馬は実在の大穴で、混合を止める方が損失が大きい。round2検証済み）。
+export const ODDS_CAP_THRESHOLD = 999;
+export const ODDS_CALC_CAP = 999.9;
+export function isCappedOdds(v: any): boolean {
+  const n = validOdds(v);
+  return n !== null && n >= ODDS_CAP_THRESHOLD;
+}
+export function cappedOddsValue(v: any): number | null {
+  const n = validOdds(v);
+  return n === null ? null : Math.min(n, ODDS_CALC_CAP);
+}
+
 export function validPopularity(v: any): number | null {
   const text = marketText(v).trim();
   if (!/^\d{1,2}$/.test(text)) return null;
@@ -62,7 +78,7 @@ export interface MarketSnapshot {
   siteUpdatedAt: string | null;
   siteUpdatedAtBasis: 'declared' | 'unknown';
   rows: MarketRow[];
-  counts: { total: number; starters: number; scratched: number; withOdds: number; withPopularity: number; missing: number; invalid: number };
+  counts: { total: number; starters: number; scratched: number; withOdds: number; withPopularity: number; missing: number; invalid: number; capped?: number };
   issues: string[];
   missingReason: string | null;
   attempts?: any[];
@@ -100,12 +116,19 @@ export function buildMarketSnapshot(input: BuildMarketInput): MarketSnapshot {
   const withPopularity = starters.filter(r => r.captureStatus === 'ok' && validPopularity(r.ninki) !== null).length;
   const missing = starters.filter(r => r.captureStatus === 'missing').length;
   const invalid = starters.filter(r => r.captureStatus === 'invalid').length;
-  const counts = { total: rows.length, starters: starters.length, scratched: rows.length - starters.length, withOdds, withPopularity, missing, invalid };
+  const capped = starters.filter(r => r.captureStatus === 'ok' && isCappedOdds(r.odds)).length;
+  const counts = { total: rows.length, starters: starters.length, scratched: rows.length - starters.length, withOdds, withPopularity, missing, invalid, capped };
   const issues: string[] = [];
   if (starters.length === 0) issues.push('出走馬がありません');
   if (missing) issues.push(`オッズ未取得 ${missing}/${starters.length}頭`);
   if (invalid) issues.push(`オッズ不正 ${invalid}/${starters.length}頭`);
   if (withOdds > withPopularity) issues.push(`人気未取得または不正 ${withOdds - withPopularity}/${withOdds}頭`);
+  if (capped) issues.push(`オッズ上限値（999.9等）${capped}頭：表示上限の可能性。計算では999.9でキャップ`);
+  // 人気の重複は順位計算（オッズ基準）に実害が小さいため警告のみ。混合は止めない。
+  const popCounts = new Map<number, number>();
+  for (const r of starters) { const p = validPopularity(r.ninki); if (p !== null) popCounts.set(p, (popCounts.get(p) || 0) + 1); }
+  const dupPops = [...popCounts.entries()].filter(([, c]) => c > 1).map(([p]) => p).sort((a, b) => a - b);
+  if (dupPops.length) issues.push(`人気の重複：${dupPops.map(p => p + '番人気').join('・')}が複数頭`);
   const status: MarketSnapshot['status'] = withOdds === 0 ? 'missing' : withOdds === starters.length && withPopularity === starters.length ? 'complete' : 'partial';
   const declared = isoOrNull(input.capturedAt), page = isoOrNull(input.pageCapturedAt);
   // オッズが1頭も無いとき、取得時刻はオッズ取得の証拠にならないので持たせない。

@@ -1,4 +1,5 @@
 import { finite, nonStarter, fieldProbabilities } from './modelSafety';
+import { cappedOddsValue } from './marketSnapshot';
 
 // 本予想の主計算（v12.9）: 2026-12-07〜12-10 正式157Rの前半/後半検証
 // （app-improvement-investigation-2026-12-10）で両半とも改善した5項目を統合。
@@ -20,7 +21,16 @@ const clamp = (x: number, l: number, u: number) => Math.max(l, Math.min(u, x));
 // 過去走フォーム点（0〜100）。最終通過順を着順パーセンタイルへ変換し、
 // 距離類似度・近さ（半減期90日）・他場0.72・頭数証拠で重み付け、中立50へ縮小。
 // 材料が無い馬は null（中立値で埋めない）。
-export function formScore(horse: any, meta: any, fieldSize: number): number | null {
+// シャドー候補用の差し替え項目。未指定は本予想（v12.9）の値。
+export interface MainRankingOptions {
+  recentAlpha?: number;      // 近走比重（本予想0.85）
+  marketWeight?: number;     // 市場比重（本予想0.5）
+  formWeight?: number;       // フォーム混合比重（本予想0.5）
+  formHalfLifeDays?: number; // フォーム近さの半減期（本予想90日）
+  missingPenalty?: number;   // 欠損成分1つあたりの減点（本予想0）
+}
+
+export function formScore(horse: any, meta: any, fieldSize: number, halfLifeDays = 90): number | null {
   const runs = Array.isArray(horse?.pastRunEvidence) && horse.pastRunEvidence.length
     ? horse.pastRunEvidence
     : Array.isArray(horse?.recentPositions) ? horse.recentPositions : [];
@@ -41,7 +51,7 @@ export function formScore(horse: any, meta: any, fieldSize: number): number | nu
     if (r?.date && Number.isFinite(raceDay)) {
       const age = (raceDay - Date.parse(String(r.date) + 'T00:00:00+09:00')) / 86400000;
       if (!(age > 0 && age <= 365)) continue;
-      recency = Math.exp(-Math.LN2 * age / 90);
+      recency = Math.exp(-Math.LN2 * age / halfLifeDays);
     }
     const signal = (n - pos + 0.5) / n;
     const similarity = Math.exp(-Math.abs(Math.log(dist / targetDistance)) * 5);
@@ -53,14 +63,19 @@ export function formScore(horse: any, meta: any, fieldSize: number): number | nu
   return (0.5 + sum) / (1 + support) * 100;
 }
 
-export function coreScore(horse: any): number | null {
+export function coreScore(horse: any, options: MainRankingOptions = {}): number | null {
   const base = finite(horse?._base), recent = finite(horse?._recentIndex);
   if (nonStarter(horse) || base === null || recent === null) return null;
+  const alpha = options.recentAlpha ?? RECENT_ALPHA;
   const training = finite(horse?._trainingScore);
   const comment = finite(horse?._commentScore);
-  return (1 - RECENT_ALPHA) * base + RECENT_ALPHA * recent
+  // 欠損成分は基礎点の欠損（_coreMissing: best/avg5/dist/course）と調教・コメント。
+  const missingCount = (Array.isArray(horse?._coreMissing) ? horse._coreMissing.length : 0)
+    + (training === null ? 1 : 0) + (comment === null ? 1 : 0);
+  return (1 - alpha) * base + alpha * recent
     + (training === null ? 0 : clamp((training - 70) / 7, -2.8, 3.2))
-    + (comment === null ? 0 : clamp((comment - 55) / 10, -2.2, 2.8));
+    + (comment === null ? 0 : clamp((comment - 55) / 10, -2.2, 2.8))
+    - (options.missingPenalty ?? 0) * missingCount;
 }
 
 const percentileRanks = (rows: any[], key: (h: any) => number | null) => {
@@ -71,14 +86,14 @@ const percentileRanks = (rows: any[], key: (h: any) => number | null) => {
   return map;
 };
 
-export function calculateMainRanking(computed: any[], meta: any) {
+export function calculateMainRanking(computed: any[], meta: any, options: MainRankingOptions = {}) {
   const active = computed.filter((h: any) => !nonStarter(h));
   const fieldN = active.length;
   const marks = fieldN >= 13 ? ['◎', '○', '▲', '△', '△', '☆', '☆', '☆'] : ['◎', '○', '▲', '△', '△', '☆'];
   const enriched = computed.map((h: any) => ({
     ...h,
-    _coreScore: coreScore(h),
-    _formScore: nonStarter(h) ? null : formScore(h, meta, fieldN),
+    _coreScore: coreScore(h, options),
+    _formScore: nonStarter(h) ? null : formScore(h, meta, fieldN, options.formHalfLifeDays ?? 90),
   }));
   const cores = enriched.map((h: any) => h._coreScore).filter((v: any): v is number => v !== null)
     .slice().sort((a: number, b: number) => b - a);
@@ -94,13 +109,15 @@ export function calculateMainRanking(computed: any[], meta: any) {
     .map((h: any) => {
       const c = corePct.get(String(h.id))!;
       const f = formPct.get(String(h.id));
-      return { id: String(h.id), umaban: h.umaban, mixed: f === undefined ? c : 0.5 * c + 0.5 * f };
+      const fw = options.formWeight ?? 0.5;
+      return { id: String(h.id), umaban: h.umaban, mixed: f === undefined ? c : (1 - fw) * c + fw * f };
     })
     .sort((a: any, b: any) => b.mixed - a.mixed || Number(a.umaban) - Number(b.umaban));
   const modelPoints = new Map<string, number>();
   mixedOrder.forEach((row: any, i: number) => modelPoints.set(row.id, cores[Math.min(i, cores.length - 1)]));
   // 市場混合はオッズが全出走馬分そろった場合のみ。欠けたらモデル順位のまま。
-  const oddsOf = (h: any) => { const v = finite(h?.odds); return v !== null && v >= 1 ? v : null; };
+  // 表示上限値（999.9等）は999.9でキャップして使う（marketSnapshot参照）。
+  const oddsOf = (h: any) => cappedOddsValue(h?.odds);
   const marketReady = fieldN >= 2 && active.every((h: any) => oddsOf(h) !== null);
   const medianLogOdds = marketReady
     ? active.map((h: any) => Math.log(oddsOf(h)!)).sort((a: number, b: number) => a - b)[Math.floor(fieldN / 2)]
@@ -112,8 +129,9 @@ export function calculateMainRanking(computed: any[], meta: any) {
     // 指数なし馬は中央値配置で救済（未知ラベルは維持）。
     const model = modelPoints.get(String(h.id)) ?? medianCore;
     const odds = oddsOf(h);
+    const mw = options.marketWeight ?? MARKET_WEIGHT;
     const final = marketReady && odds !== null
-      ? model - (MARKET_TEMPERATURE * MARKET_WEIGHT / (1 - MARKET_WEIGHT)) * (Math.log(odds) - medianLogOdds)
+      ? model - (MARKET_TEMPERATURE * mw / (1 - mw)) * (Math.log(odds) - medianLogOdds)
       : model;
     return {
       ...h, _modelScore: model, _blendScore: final, _winScore: final,

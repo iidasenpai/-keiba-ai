@@ -8,6 +8,7 @@ export {fixedComparison,distanceGroup} from './modelComparison';
 import {fixedComparison,fixedFieldSummary} from './modelComparison';
 import {pairedReport,MIN_RACES_FOR_VERDICT} from './candidateEvaluation';
 import {PACE_CANDIDATE_VERSION,STYLE_FIXED_VERSION} from './styleCandidate';
+import {SHADOW_CANDIDATES} from './shadowCandidates';
 const label={PaceAuto:'ペース候補：AUTO',PaceOff:'ペース候補：展開補正なし',StyleFixed:'脚質候補：逃+3・先+2・差0・追-3',NagoyaHeadRecent:'名古屋：現行◎＋近走順の相手',SonodaAux:'園田：調教・コメント補正候補',VenueCandidate:'会場別の検証候補',OiBaseline:'従来方式（同時保存）',Training:'調教補正候補',current:'現モデル（保存時）',A:'近走重視A',Recent:'近走指数のみ',Place:'3着内向け候補',Balanced:'近走70候補',Simple85:'近走85・補助点上限候補',Simple85Core:'近走85・基礎点のみ'};
 function ComparisonContent({records}:{records:any[]}){
  const dates=useMemo(()=>[...new Set(records.filter(r=>r.status==='completed').map(r=>r.raceDate).filter(Boolean))].sort().reverse(),[records]);
@@ -26,6 +27,7 @@ function ComparisonContent({records}:{records:any[]}){
  const scoped=date?records.filter(r=>r.raceDate===date):records;
  const pairedOpt={track:track||undefined,distance:distance||undefined,build:options.build,excludeOiSpecialist:true};
  const paired=[['PaceAuto',PACE_CANDIDATE_VERSION],['PaceOff',PACE_CANDIDATE_VERSION],['StyleFixed',STYLE_FIXED_VERSION]].map(([k,v])=>pairedReport(scoped,k,v,pairedOpt));
+ const shadowPaired=SHADOW_CANDIDATES.map(c=>({...pairedReport(scoped,c.key,c.version,pairedOpt),label:c.label}));
  const pct=(n,d)=>d?`${n}/${d} (${(100*n/d).toFixed(1)}%)`:'未集計';
  return <>
   <div className="mt-2 flex flex-wrap gap-2"><label>対象日 <select aria-label="モデル比較の対象日" value={chosen} onChange={e=>setChosen(e.target.value)}><option value="latest">直近の結果日</option><option value="">全期間</option>{dates.map(d=><option key={d}>{d}</option>)}</select></label>
@@ -45,6 +47,9 @@ function ComparisonContent({records}:{records:any[]}){
    <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>候補</th><th>R数(候補が空)</th><th>現行</th><th>候補</th><th>差(pt)</th><th>差のあるR(候補のみ/現行のみ)・正確検定p</th><th>95%CI・判定</th><th>◎勝 現行→候補</th><th>◎3内 現行→候補</th></tr></thead><tbody>{paired.map((t:any)=><tr key={t.key} className="border-t"><td className="py-2">{label[t.key]}</td><td>{t.n}{t.candidateEmpty?`（${t.candidateEmpty}）`:''}</td><td>{t.n?t.current.toFixed(1)+'%':'未集計'}</td><td>{t.n?t.candidate.toFixed(1)+'%':'未集計'}</td><td>{t.n?(t.diff>=0?'+':'')+t.diff.toFixed(1):'-'}</td><td>{t.n?`${t.candOnly}/${t.currOnly}　p=${t.pValue<0.001?'<0.001':t.pValue.toFixed(3)}`:'-'}</td><td>{t.n?`${t.lo.toFixed(1)}〜${t.hi.toFixed(1)}　${({insufficient:`判定不可(${MIN_RACES_FOR_VERDICT}R未満)`,better:'改善(CI・正確検定とも有意)',worse:'悪化(CI・正確検定とも有意)',trendBetter:'改善傾向・未確定',trendWorse:'悪化傾向・未確定',unclear:'差なし'} as any)[t.verdict]}`:'-'}</td><td>{t.n?`${t.winCurrent.toFixed(1)}→${t.winCandidate.toFixed(1)}%`:'-'}</td><td>{t.n?`${t.placeCurrent.toFixed(1)}→${t.placeCandidate.toFixed(1)}%`:'-'}</td></tr>)}</tbody></table></div>
    {paired.some((t:any)=>t.currentEmpty)&&<p className="mt-2 text-gray-600">現行が順位なしのため比較外：{paired.map((t:any)=>`${label[t.key]} ${t.currentEmpty}R`).join('／')}</p>}
    <p className="mt-2 text-gray-600">加点幅（逃+3・先+2・差0・追-3）は検証開始前に固定した仮設定です。変更する場合は別バージョンで保存し、このバージョンとは混ぜません。</p>
+  </div>
+  <div className="mt-3 rounded border border-violet-200 p-2"><strong>シャドー候補（2026-12-11事前登録・本予想には未適用）</strong><p>予想保存時に裏で記録した候補順位と本予想を、同じレース同士で比較します。主要指標は上位5捕捉頭数（1レース平均）、副指標は◎勝・◎圏内・上位5全捕捉率。判定目安は正式200〜400Rで、それ未満の差は偶然の範囲として扱います。大井1200・1600の専用モデルは除外。</p>
+   <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>候補</th><th>R数</th><th>上位5捕捉 本予想→候補</th><th>◎勝 本予想→候補</th><th>◎3内 本予想→候補</th><th>上位5全捕捉 本予想→候補（差pt・95%CI）</th></tr></thead><tbody>{shadowPaired.map((t:any)=><tr key={t.key} className="border-t"><td className="py-2">{t.label}</td><td>{t.n}</td><td>{t.n?`${t.cap5Current.toFixed(2)}→${t.cap5Candidate.toFixed(2)}頭`:'未集計'}</td><td>{t.n?`${t.winCurrent.toFixed(1)}→${t.winCandidate.toFixed(1)}%`:'-'}</td><td>{t.n?`${t.placeCurrent.toFixed(1)}→${t.placeCandidate.toFixed(1)}%`:'-'}</td><td>{t.n?`${t.current.toFixed(1)}→${t.candidate.toFixed(1)}%（${t.diff>=0?'+':''}${t.diff.toFixed(1)}pt・${t.lo.toFixed(1)}〜${t.hi.toFixed(1)}）`:'-'}</td></tr>)}</tbody></table></div>
   </div>
   <p className="my-2 font-bold">保存モデル間の比較：共通{data.comparable}R</p>
   <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>モデル</th><th>1位が勝利</th><th>1位が3着内</th><th>上位3頭に勝ち馬</th><th>上位5頭に1〜3着全頭</th><th>上位6頭に1〜3着全頭</th></tr></thead><tbody>{Object.entries(data.totals).map(([k,t])=><tr key={k} className="border-t"><td className="py-2">{label[k]}</td><td>{pct(t.win,t.n)}</td><td>{pct(t.place,t.n)}</td><td>{pct(t.winner3,t.n)}</td><td>{pct(t.top5,t.n)}</td><td>{pct(t.top6,t.n)}</td></tr>)}</tbody></table></div>

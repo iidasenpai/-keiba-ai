@@ -23,8 +23,8 @@ describe('候補と現行のレース単位比較',()=>{
   const rows=(order:number[])=>order.map((n,i)=>({id:String(n),umaban:String(n),rank:i+1,score:100-i}));
   const rec=(cur:number[],cand:number[],id:string)=>({id,status:'completed',track:'園田',distance:'1400',raceNo:'1',resultOrder:'1-2-3',horses,scheduledStart:'2026-11-05T10:00:00.000Z',firstCompletedAt:'2026-11-05T11:00:00.000Z',predictionLock:{lockedAt:'2026-11-05T09:00:00.000Z',build:'b',horses,models:{current:rows(cur),StyleFixed:{version:STYLE_FIXED_VERSION,predictions:rows(cand)}}}});
   it('上位5頭で1〜3着全捕捉・◎勝を数える',()=>{
-    expect(raceHits(rec([1,2,3,4,5,6,7],[1,2,3,4,5,6,7],'x'),'current')).toEqual({top5:1,top6:1,win:1,place:1,empty:false});
-    expect(raceHits(rec([7,6,5,4,1,2,3],[1,2,3,4,5,6,7],'x'),'current')).toEqual({top5:0,top6:0,win:0,place:0,empty:false});
+    expect(raceHits(rec([1,2,3,4,5,6,7],[1,2,3,4,5,6,7],'x'),'current')).toEqual({top5:1,top6:1,win:1,place:1,cap5:3,cap3:3,empty:false});
+    expect(raceHits(rec([7,6,5,4,1,2,3],[1,2,3,4,5,6,7],'x'),'current')).toEqual({top5:0,top6:0,win:0,place:0,cap5:1,cap3:0,empty:false});
   });
   it('版が違う候補は混ぜず、差とCIを返す',()=>{
     const records=[rec([4,5,6,7,1,2,3],[1,2,3,4,5,6,7],'1'),rec([1,2,3,4,5,6,7],[1,2,3,4,5,6,7],'2'),{...rec([1,2,3,4,5,6,7],[1,2,3,4,5,6,7],'3'),predictionLock:{...rec([1],[1],'3').predictionLock,models:{current:rows([1,2,3,4,5,6,7]),StyleFixed:{version:'style-fixed-v2',predictions:rows([1,2,3,4,5,6,7])}}}}];

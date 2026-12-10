@@ -1,17 +1,18 @@
 import {finite,nonStarter,verifiedBeforeStart} from './modelSafety';
 import {lockMarketSnapshot,snapshotFromHorses} from './marketSnapshot';
-export const PROBABILITY_VERSION='probability-shadow-v1-t12-market90';
-export const PROBABILITY_CONFIG={scoreField:'_finalScore',temperature:12,modelWeight:0.1,marketWeight:0.9,fit:'unfitted-fixed-exploratory'};
+export const PROBABILITY_VERSION='probability-shadow-v2-t16-market50';
+export const PROBABILITY_CONFIG={scoreField:'_modelScore',temperature:16,modelWeight:0.5,marketWeight:0.5,fit:'validated-157r-front-back-20261210'};
 const normalize=(logs:number[])=>{const max=Math.max(...logs),values=logs.map(x=>Math.exp(x-max)),total=values.reduce((a,b)=>a+b,0);return values.map(x=>x/total);};
 export function probabilityCandidates(horses:any[],metadata:any,now:string){
  const active=horses.filter(h=>!nonStarter(h));
  const market=lockMarketSnapshot(snapshotFromHorses(horses,metadata.sourceName),now,metadata.scheduledStart);
- const scoreReady=active.length>=2&&active.every(h=>finite(h._finalScore)!==null);
- const model=scoreReady?normalize(active.map(h=>Number(h._finalScore)/12)):null;
+ const modelScore=(h:any)=>finite(h._modelScore)??finite(h._finalScore);
+ const scoreReady=active.length>=2&&active.every(h=>modelScore(h)!==null);
+ const model=scoreReady?normalize(active.map(h=>Number(modelScore(h))/16)):null;
  const odds=new Map(market.rows.map(h=>[String(h.umaban),Number(h.odds)]));
  const marketReady=market.candidate.usable&&active.every(h=>odds.get(String(h.umaban))>=1);
  const q=marketReady?normalize(active.map(h=>-Math.log(odds.get(String(h.umaban))))):null;
- const combined=model&&q?normalize(model.map((p,i)=>.1*Math.log(p)+.9*Math.log(q[i]))):null;
+ const combined=model&&q?normalize(model.map((p,i)=>.5*Math.log(p)+.5*Math.log(q[i]))):null;
  const entry=(probabilities:number[]|null,reason:string)=>({status:probabilities?'ready':'unavailable',reason:probabilities?null:reason,predictions:probabilities?active.map((h,i)=>({umaban:String(h.umaban),name:h.name,probability:probabilities[i]})):[]});
  return {version:PROBABILITY_VERSION,config:{...PROBABILITY_CONFIG},lockedAt:now,models:{
  Model:entry(model,'全出走馬の点数がそろっていません'),Market:entry(q,market.candidate.reason||'市場情報不明'),Combined:entry(combined,model?market.candidate.reason||'市場情報不明':'全出走馬の点数がそろっていません')

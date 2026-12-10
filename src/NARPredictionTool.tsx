@@ -11,6 +11,7 @@ import OiModelPanel from './OiModelPanel';
 import {venueModel,VENUE_MODEL_VERSION} from './venueModel';
 import VenueModelPanel from './VenueModelPanel';
 import {probabilityCandidates} from './probabilityCandidates';
+import {calculateMainRanking} from './mainRanking';
 import CombinedReferencePanel from './CombinedReferencePanel';
 import {structuredTrainingFields,trainingCandidateInputs} from './structuredTraining';
 import TrainingEvidencePanel from './TrainingEvidencePanel';
@@ -2799,30 +2800,12 @@ export default function NARPredictionTool() {
       return { ...h, _rankWinRate:h._winRate, _rankPlaceRate:h._placeRate, _winRate:reference?.win??0, _placeRate:reference?.place??0, _probabilityLabel:'未校正のモデル参考率', _unknownAbility:h._base===null&&!nonStarter(h), _finalScore:h._himoScore, _rank: idx !== undefined ? idx + 1 : null, _autoMark: autoMark };
     });
     };
-    // ---- 本予想の主計算（v12.8）: 近走+基礎点ブレンド ----
-    // 凍結済み予想1,416Rの paired 検証で、補正スタックを使う従来計算を全指標で上回った
-    // （◎1着 33.9%→35.0%、3着内 65.2%→66.0%）ため、本予想の順位付けはこちらへ移行した。
-    // 仕様: ブレンド点 = (基礎点 _base + 近走指数 _recentIndex) / 2。どちらか欠けた馬は順位を作らない。
-    // 同点は馬番順。補正・較正・ヒモ学習・市場アンカーは本予想の順位には使わない
-    // （従来計算は比較候補の計算として calculate に残す）。
-    // 13頭以上では印を8頭まで広げる（検証: 全捕捉 27.9%→49.6%。三連複ボックスは20点→56点）。
-    const calculateBlend = (computed: any[]) => {
-      const fieldN = computed.filter((h:any)=>!nonStarter(h)).length;
-      const marks = fieldN>=13 ? ["◎","○","▲","△","△","☆","☆","☆"] : ["◎","○","▲","△","△","☆"];
-      const scored = computed.map((h:any) => {
-        const base = finite(h._base), recent = finite(h._recentIndex);
-        const blend = !nonStarter(h) && base!==null && recent!==null ? (base+recent)/2 : null;
-        return { ...h, _blendScore: blend, _winScore: blend, _selectionScore: blend, _placeScore: blend };
-      });
-      const sorted = scored.filter((h:any)=>h._blendScore!==null).slice().sort((a:any,b:any)=>b._blendScore-a._blendScore || Number(a.umaban)-Number(b.umaban));
-      const rankMap = new Map<string, number>(sorted.map((h:any,i:number)=>[String(h.id),i]));
-      const fieldRates = fieldProbabilities(scored);
-      return scored.map((h:any) => {
-        const idx = rankMap.get(String(h.id));
-        const reference = fieldRates.get(String(h.id));
-        return { ...h, _rawScore: h._blendScore, _headAdj: 0, _marketAnchorAdj: 0, _winAdj: 0, _placeAdj: 0, _himoAdj: 0, _preHimoRank: idx!==undefined?idx+1:null, _rankWinRate: null, _rankPlaceRate: null, _winRate: reference?.win??0, _placeRate: reference?.place??0, _probabilityLabel: '未校正のモデル参考率', _unknownAbility: h._blendScore===null&&!nonStarter(h), _finalScore: h._blendScore, _rank: idx!==undefined?idx+1:null, _autoMark: idx!==undefined&&idx<marks.length?marks[idx]:"" };
-      });
-    };
+    // ---- 本予想の主計算（v12.9）: 市場確率混合+フォーム混合+近走α0.85+救済+調教/コメント ----
+    // 2026-12-07〜12-10 正式157Rの前半/後半検証で両半とも改善した5項目を統合した
+    // （mainRanking.ts）。オッズが全出走馬分そろわないレースでは市場混合を無効化し、
+    // モデル順位にフォールバックする。補正スタックは比較候補の計算として calculate に残す。
+    // 13頭以上では印を8頭まで広げる（従来どおり）。
+    const calculateBlend = (computed: any[]) => calculateMainRanking(computed, { track, distance, surface, raceDate });
     const trainingInputs=trainingCandidateInputs(computed,{raceDate,raceNo,track});
     const baseline=calculate(computed);
     const blend=calculateBlend(computed);

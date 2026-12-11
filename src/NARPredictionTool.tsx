@@ -3719,7 +3719,7 @@ export default function NARPredictionTool() {
         </div>
         {predNavRaces.length>0&&(
         <div className="pred-nav-row races" role="tablist" aria-label="レース番号">
-          {predNavRaces.map(([n,r])=><button key={n} type="button" role="tab" className="pred-chip race" aria-current={(r.id===activeSavedRaceId||(predNavTrack===predNavCurrent&&predNavCurrent!==''&&n===Number(raceNo)))?'true':undefined} title={r.raceName||undefined} onClick={()=>{if(r.id!==activeSavedRaceId)loadSavedRace(r,false);}}>{n}R</button>)}
+          {predNavRaces.map(([n,r])=>{const s=r.predictionLock?shobuFromLock(r.predictionLock):null;const isShobu=s?.status==='shobu';return <button key={n} type="button" role="tab" className="pred-chip race" aria-current={(r.id===activeSavedRaceId||(predNavTrack===predNavCurrent&&predNavCurrent!==''&&n===Number(raceNo)))?'true':undefined} aria-label={isShobu?`${n}R 勝負レース`:undefined} title={isShobu?`${r.raceName?`${r.raceName} ／ `:''}🔥勝負レース（検証中）：◎${s.headUmaban}番 Combined勝率${s.headProbability!==null?(s.headProbability*100).toFixed(1):'-'}%・ごま軸${s.gomaAxis}番と一致（表示のみ）`:(r.raceName||undefined)} onClick={()=>{if(r.id!==activeSavedRaceId)loadSavedRace(r,false);}}>{n}R{isShobu&&<span aria-hidden="true">🔥</span>}</button>;})}
         </div>)}
       </div>
       )}

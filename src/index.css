@@ -47,7 +47,7 @@ body{background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased
 .pred-chip{flex:none;min-height:40px;padding:8px 15px;border:2px solid #3b2a1a;border-radius:10px;background:#fff6df;color:#57452e;font-weight:800;font-size:13px;box-shadow:2px 2px 0 rgba(59,42,26,.8);cursor:pointer}
 .pred-chip:active{transform:translate(2px,2px);box-shadow:0 0 0 rgba(59,42,26,.8)}
 .pred-chip[aria-current="true"]{background:#ffb84d;color:#3b2a1a}
-.pred-chip.race{font-family:"DotGothic16","M PLUS Rounded 1c",sans-serif;min-width:54px;padding:8px 10px;text-align:center;background:var(--card)}
+.pred-chip.race{font-family:"DotGothic16","M PLUS Rounded 1c",sans-serif;min-width:54px;padding:8px 10px;text-align:center;background:var(--card);white-space:nowrap}
 .pred-chip.race[aria-current="true"]{background:#8fd6a4;color:#23402c}
 .nar-app.night .pred-nav{border-color:#0e0a1f;background:#2f2850;box-shadow:4px 4px 0 rgba(8,5,20,.5)}
 .nar-app.night .pred-nav-label{color:#ffd97a}

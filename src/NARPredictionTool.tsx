@@ -36,6 +36,7 @@ import {indexFields,prepareBatch} from './sourceImport';
 import {snapshotFromHorses,mergeMarketSnapshots,keepExistingMarketOnHorses,marketSourceEntry} from './marketSnapshot';
 import { clone, resultIssues, predictionView, sameField, orderedPrediction, chronological, makeLock, applyResult, mergeImport, abSummary } from "./raceIntegrity";
 import { advanceBatchFlush } from './batchPersist';
+import { assessShobu, normalizeGomaAxis, shobuFromLock } from './shobuRace';
 
 // ---- 地方競馬 8枠カラー ----
 const WAKU_COLORS = {
@@ -227,6 +228,9 @@ export default function NARPredictionTool() {
   const [startTime,setStartTime]=useState('');
   const [sourceName,setSourceName]=useState('');
   const [sourceRaceId,setSourceRaceId]=useState('');
+  // ごま軸（v0.1軸の馬番）は勝負レース表示専用。朝ファイルから来る任意項目で、
+  // 印・順位・スコアの計算には使わない。無いレースではバッジを出さない。
+  const [gomaAxis,setGomaAxis]=useState<number|null>(null);
   const [revisionOf,setRevisionOf]=useState<string|null>(null);
   const [marketOn,setMarketOn]=useState(false);
   const scheduledStart=raceInstant(raceDate,startTime);
@@ -289,7 +293,7 @@ export default function NARPredictionTool() {
   const archiveWritten = useRef<any[]|null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const live = useRef<any>({});
-  const currentState = { engineVersion:12, batchInbox, raceDate, startTime, sourceName, sourceRaceId, marketOn, revisionOf, raceName, raceNo, track, surface, distance, going, raceClass, paceType, learningOn, learned, historyCount, learningHistory, horses, weights, agariBonus, oddsOn, decayScale, oddsStrength, scanText };
+  const currentState = { engineVersion:12, batchInbox, raceDate, startTime, sourceName, sourceRaceId, gomaAxis, marketOn, revisionOf, raceName, raceNo, track, surface, distance, going, raceClass, paceType, learningOn, learned, historyCount, learningHistory, horses, weights, agariBonus, oddsOn, decayScale, oddsStrength, scanText };
   live.current = { state: currentState, savedRaces };
   const validHistory = useMemo(() => savedRaces.filter(r=>r.status==='completed'&&!resultIssues(r).length).map(predictionView),[savedRaces]);
   const learningRaces = useMemo(() => learningOn ? eligibleHistory(validHistory,new Date(Math.min(Date.now(),scheduledStart?Date.parse(scheduledStart):raceDate?Date.parse(raceDate+'T00:00:00+09:00'):Date.now())).toISOString(),activeSavedRaceId||undefined).filter(r=>verifiedBeforeStart(r)&&learningCompatible(r.predictionLock,predictionBuild)).map(r=>({...r,horses:r.horses.filter(h=>!nonStarter(h))})) : [],[validHistory,learningOn,scheduledStart,raceDate,activeSavedRaceId,predictionBuild]);
@@ -358,7 +362,7 @@ export default function NARPredictionTool() {
           if (data.going) setGoing(data.going);
           setRaceClass(data.raceClass||"");
           setPaceType(data.engineVersion===12 ? (data.paceType||'AUTO') : 'AUTO');
-          setRaceDate(data.raceDate||'');setStartTime(data.startTime||'');setSourceName(data.sourceName||'');setSourceRaceId(data.sourceRaceId||'');setMarketOn(data.engineVersion===12&&!!data.marketOn);
+          setRaceDate(data.raceDate||'');setStartTime(data.startTime||'');setSourceName(data.sourceName||'');setSourceRaceId(data.sourceRaceId||'');setGomaAxis(normalizeGomaAxis(data.gomaAxis));setMarketOn(data.engineVersion===12&&!!data.marketOn);
           if (data.learningOn !== undefined) setLearningOn(data.learningOn);
           if (data.learned) setLearned((prev) => ({ ...prev, ...data.learned }));
           if (data.historyCount !== undefined) setHistoryCount(data.historyCount);
@@ -489,7 +493,7 @@ export default function NARPredictionTool() {
           if (st.going) setGoing(st.going);
           setRaceClass(st.raceClass||"");
           setPaceType(st.engineVersion===12?(st.paceType||'AUTO'):'AUTO');
-          setRaceDate(st.raceDate||'');setStartTime(st.startTime||'');setSourceName(st.sourceName||'');setSourceRaceId(st.sourceRaceId||'');setMarketOn(st.engineVersion===12&&!!st.marketOn);
+          setRaceDate(st.raceDate||'');setStartTime(st.startTime||'');setSourceName(st.sourceName||'');setSourceRaceId(st.sourceRaceId||'');setGomaAxis(normalizeGomaAxis(st.gomaAxis));setMarketOn(st.engineVersion===12&&!!st.marketOn);
           if (st.learningOn !== undefined) setLearningOn(st.learningOn);
           if (st.learned) setLearned((prev) => ({ ...prev, ...st.learned }));
           if (st.historyCount !== undefined) setHistoryCount(st.historyCount);
@@ -2165,7 +2169,7 @@ export default function NARPredictionTool() {
       if (data.going) setGoing(data.going);
       setRaceClass(data.raceClass||"");
       setPaceType(data.engineVersion===12 ? (data.paceType||'AUTO') : 'AUTO');
-          setRaceDate(data.raceDate||'');setStartTime(data.startTime||'');setSourceName(data.sourceName||'');setSourceRaceId(data.sourceRaceId||'');setMarketOn(data.engineVersion===12&&!!data.marketOn);
+          setRaceDate(data.raceDate||'');setStartTime(data.startTime||'');setSourceName(data.sourceName||'');setSourceRaceId(data.sourceRaceId||'');setGomaAxis(normalizeGomaAxis(data.gomaAxis));setMarketOn(data.engineVersion===12&&!!data.marketOn);
       if (data.learningOn !== undefined) setLearningOn(data.learningOn);
       // Global learning state is restored only through a complete backup.
 
@@ -2877,6 +2881,14 @@ export default function NARPredictionTool() {
     return probabilityCandidates(ranked, { sourceName, scheduledStart }, new Date().toISOString());
   }, [displayedLock, ranked, sourceName, scheduledStart]);
 
+  // 勝負レース表示（表示のみ・印不変）。保存済みは保存時の記録／材料で判定し、
+  // 未保存は現在の入力とごま軸で判定する。軸が無い・オッズ未完備では出さない。
+  const shobuAssessment = useMemo(() => {
+    if (displayedLock) return shobuFromLock(displayedLock);
+    const head = ranked.find((h:any)=>finite(h._rank)===1 && !nonStarter(h));
+    return assessShobu(combinedProbabilities, head?.umaban, gomaAxis);
+  }, [displayedLock, ranked, combinedProbabilities, gomaAxis]);
+
   // ---- 新旧モデル並行検証（実験版 / 保存データは読み取り専用） ----
   // 現存保存値による近似比較。事前固定A/B比較とは別集計。
   // 過去の結果を特徴量へ入れず、欠損項目は補正ゼロ。過去データを再学習・上書きしない。
@@ -3329,7 +3341,7 @@ export default function NARPredictionTool() {
     id,
     title: `${track}${raceNo}R ${distance || ""}m`.trim(),
     raceName,
-    raceDate, scheduledStart, sourceName, sourceRaceId, revisionOf, marketOn, modelVersion:MODEL_VERSION,
+    raceDate, scheduledStart, sourceName, sourceRaceId, gomaAxis, revisionOf, marketOn, modelVersion:MODEL_VERSION,
     raceNo,
     track,
     surface,
@@ -3375,7 +3387,7 @@ export default function NARPredictionTool() {
       snapshot.horses = clone(ranked.map((h:any)=>({ ...h, predictedScore:h._finalScore, mark:h.mark||h._autoMark||'', manualMark:h.manualMark ?? (h.mark && h.mark!==h._autoMark ? h.mark : ''), autoMark:h._autoMark||'' })));
       if (resultTop3Of(snapshot).length || snapshot.horses.some((h:any)=>num(h.finish)!==null)) throw new Error('結果が入力済みです。事前予測として固定できません');
       if(replacing)snapshot.predictionRevisions=[...(replacing.predictionRevisions||[]),{replacedAt:snapshot.updatedAt,reason:'取得データの補完・更新',predictionLock:clone(replacing.predictionLock)}];
-      snapshot.predictionLock = makeLock(snapshot.horses, modelRanked.A, { weights, paceType, learned:globalForPrediction, effectiveLearned, learningCount:learningRaces.length, learnedThrough:learningRaces.at(-1)?.resultUpdatedAt||learningRaces.at(-1)?.completedAt||null, inputVersion:'v12.9.0', sourceFingerprint:options?.fingerprint||null, raceDate, scheduledStart, sourceName, sourceRaceId, track, distance, surface, raceClass, raceNo, marketOn, decayScale, confidence, dataQuality }, snapshot.updatedAt, {OiPeak3:modelRanked.OiPeak3,NagoyaHeadRecent:modelRanked.NagoyaHeadRecent,SonodaAux:modelRanked.SonodaAux,OiBaseline:modelRanked.OiBaseline,PaceAuto:modelRanked.PaceAuto,PaceOff:modelRanked.PaceOff,StyleFixed:modelRanked.StyleFixed,Training:modelRanked.Training,Balanced:modelRanked.Balanced,Simple85:modelRanked.Simple85,Simple85Core:modelRanked.Simple85Core,UrawaCondition:modelRanked.UrawaCondition,UrawaConditionAux:modelRanked.UrawaConditionAux,ShadowPartnerForm0:modelRanked.ShadowPartnerForm0,ShadowMarket55:modelRanked.ShadowMarket55,ShadowMarket65:modelRanked.ShadowMarket65,ShadowForm180:modelRanked.ShadowForm180});
+      snapshot.predictionLock = makeLock(snapshot.horses, modelRanked.A, { weights, paceType, learned:globalForPrediction, effectiveLearned, learningCount:learningRaces.length, learnedThrough:learningRaces.at(-1)?.resultUpdatedAt||learningRaces.at(-1)?.completedAt||null, inputVersion:'v12.9.0', sourceFingerprint:options?.fingerprint||null, raceDate, scheduledStart, sourceName, sourceRaceId, gomaAxis, track, distance, surface, raceClass, raceNo, marketOn, decayScale, confidence, dataQuality }, snapshot.updatedAt, {OiPeak3:modelRanked.OiPeak3,NagoyaHeadRecent:modelRanked.NagoyaHeadRecent,SonodaAux:modelRanked.SonodaAux,OiBaseline:modelRanked.OiBaseline,PaceAuto:modelRanked.PaceAuto,PaceOff:modelRanked.PaceOff,StyleFixed:modelRanked.StyleFixed,Training:modelRanked.Training,Balanced:modelRanked.Balanced,Simple85:modelRanked.Simple85,Simple85Core:modelRanked.Simple85Core,UrawaCondition:modelRanked.UrawaCondition,UrawaConditionAux:modelRanked.UrawaConditionAux,ShadowPartnerForm0:modelRanked.ShadowPartnerForm0,ShadowMarket55:modelRanked.ShadowMarket55,ShadowMarket65:modelRanked.ShadowMarket65,ShadowForm180:modelRanked.ShadowForm180});
       snapshot.predictedAt = snapshot.predictionLock.lockedAt;
       snapshot.status = 'pending';
       const next = [snapshot,...live.current.savedRaces.filter((r:any)=>r.id!==id)];
@@ -3388,7 +3400,7 @@ export default function NARPredictionTool() {
   };
 
   const loadSavedRace = (race: any, forResult = false) => {
-    setRaceName(race.raceName||'');setRaceDate(race.raceDate||'');setStartTime(race.scheduledStart?new Date(race.scheduledStart).toLocaleTimeString('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):'');setSourceName(race.sourceName||'');setSourceRaceId(race.sourceRaceId||'');setMarketOn(!!race.marketOn);
+    setRaceName(race.raceName||'');setRaceDate(race.raceDate||'');setStartTime(race.scheduledStart?new Date(race.scheduledStart).toLocaleTimeString('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):'');setSourceName(race.sourceName||'');setSourceRaceId(race.sourceRaceId||'');setGomaAxis(normalizeGomaAxis(race.predictionLock?.gomaAxis ?? race.gomaAxis));setMarketOn(!!race.marketOn);
     const legacyRaceNo = String(race.raceNo || race.raceName || "1").match(/(?:^|\D)(1[0-2]|[1-9])(?:R)?(?:\D|$)/)?.[1] || "1";
     setRaceNo(legacyRaceNo);
     setTrack(race.track || "大井");
@@ -3600,7 +3612,7 @@ export default function NARPredictionTool() {
     setActiveSavedRaceId(null);setResultEntryMode(false);setResultOrderInput('');setRevisionOf(null);
     setRaceDate(meta.raceDate);setStartTime(meta.startTime||'');setTrack(meta.track);setDistance(meta.distance);setSurface(inputContext.surface);setRaceNo(meta.raceNo);setRaceName(meta.raceName||'');setRaceClass(inputContext.raceClass);
     const goingMap={'稍':'稍重','不':'不良'};setGoing(goingMap[meta.going]||(['良','稍重','重','不良'].includes(meta.going)?meta.going:'未確認'));
-    setSourceName(sources.training?.representation==='structured-workouts-v1'?'netkeiba / 地方専門紙':sources.training||sources.comment?'netkeiba / 競馬ブック':'netkeiba');setSourceRaceId(draft.sourceRaceId);
+    setSourceName(sources.training?.representation==='structured-workouts-v1'?'netkeiba / 地方専門紙':sources.training||sources.comment?'netkeiba / 競馬ブック':'netkeiba');setSourceRaceId(draft.sourceRaceId);setGomaAxis(normalizeGomaAxis(draft.gomaAxis));
     const providerPace=sources.race.paceText?.match(/ペース\s*([SMH])/);setPaceType(providerPace?.[1]||'AUTO');
     const texts={race:sources.race.text,standard:sources.standard?.text||'',recent:sources.recent?.text||'',form:sources.form?.text||'',pace:sources.race.paceText||'',training:sources.training?.text||'',comment:sources.comment?.text||''};
     // Keep provider text and collection timestamps with the imported draft.
@@ -3729,7 +3741,7 @@ export default function NARPredictionTool() {
         </div>
         <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <VenueModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
-        <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock}/>
+        <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock} shobu={shobuAssessment}/>
         <p className="mx-3 mt-3 text-[10px] leading-relaxed text-gray-500">展開予想図と全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
       </>) : (
         <div className="performance-empty mx-3 mt-3">
@@ -4187,7 +4199,7 @@ export default function NARPredictionTool() {
       <VenueModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
       <TrainingEvidencePanel horses={ranked} model={displayedLock?.models?.Training||(!displayedLock?modelRanked.Training:null)} locked={!!displayedLock} />
       <ConditionEvidencePanel horses={ranked} meta={{track,distance,surface,raceDate,scheduledStart}} models={displayedLock?.models||modelRanked} locked={!!displayedLock}/>
-      <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock}/>
+      <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock} shobu={shobuAssessment}/>
       <div className="mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap gap-2 border-b pb-2">
           <button onClick={()=>setAnalysisTab("review")} className={`rounded px-3 py-1.5 text-xs font-black ${analysisTab==='review'?'bg-indigo-700 text-white':'bg-gray-100'}`}>AI自動回顧</button>
@@ -4286,7 +4298,7 @@ export default function NARPredictionTool() {
                 <div key={race.id} className="rounded-lg border border-slate-200 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-black text-slate-800">{`${race.track || ""}${String(race.raceNo || race.raceName || "1").match(/(?:^|\D)(1[0-2]|[1-9])(?:R)?(?:\D|$)/)?.[1] || "1"}R ${race.distance || ""}m`.trim()}</div>
+                      <div className="truncate text-sm font-black text-slate-800">{`${race.track || ""}${String(race.raceNo || race.raceName || "1").match(/(?:^|\D)(1[0-2]|[1-9])(?:R)?(?:\D|$)/)?.[1] || "1"}R ${race.distance || ""}m`.trim()}{(()=>{const s=race.predictionLock?shobuFromLock(race.predictionLock):null;return s?.status==='shobu'?<span className="ml-2 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-black text-orange-900" title={`◎${s.headUmaban}番 Combined勝率${s.headProbability!==null?(s.headProbability*100).toFixed(1):'-'}%・ごま軸${s.gomaAxis}番と一致（表示のみ・検証中）`}>🔥勝負レース</span>:null;})()}</div>
                       <div className="mt-0.5 text-[10px] text-slate-500">{race.track}・{race.distance || ""}m・{race.going}／{race.horses?.length || 0}頭</div>
                       <div className="mt-1 text-[10px] text-slate-400">保存: {race.savedAt ? new Date(race.savedAt).toLocaleString("ja-JP") : "-"}</div>
                     </div>

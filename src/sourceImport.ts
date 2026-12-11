@@ -1,6 +1,7 @@
 import {validateStructuredTraining} from './structuredTraining';
 import {sourceDetailIssues,raceClassFromName} from './evidenceReview';
 import {buildMarketSnapshot,marketText} from './marketSnapshot';
+import {normalizeGomaAxis} from './shobuRace';
 // Source files are untrusted input. Validate the complete batch before editing a draft.
 const KINDS=['race','form','standard','recent','training','comment'];
 const TRACKS=['帯広','門別','盛岡','水沢','浦和','船橋','大井','川崎','金沢','笠松','名古屋','園田','姫路','高知','佐賀'];
@@ -111,7 +112,12 @@ export function prepareBatch(data:any){
   const d=prepareSources(r.bundles);
   if(d.meta.raceDate!==data.raceDate)throw Error('異なる開催日が混在しています');
   const k=key(d.meta.track,d.meta.raceNo);if(seen.has(k))throw Error('同じレースが重複しています');seen.add(k);
-  drafts.push({...d,key:k});
+  // ごま軸（v0.1ロックtop5[0]）は勝負レース表示専用の任意項目。朝ジョブが
+  // レース単位に gomaAxis として書く。無い・不正・出走馬に無い場合は null で、
+  // バッジが出ないだけ（読み込みは止めない）。印・順位には使わない。
+  const axis=normalizeGomaAxis(r.gomaAxis);
+  const gomaAxis=axis!==null&&d.sources.race.roster.some(h=>Number(h.umaban)===axis)?axis:null;
+  drafts.push({...d,key:k,gomaAxis});
  }
  const errors=data.errors.map(e=>{
   if(!TRACKS.includes(e?.track)||!/^([1-9]|1[0-2])$/.test(e.raceNo))throw Error('取得失敗レースの情報が不正です');

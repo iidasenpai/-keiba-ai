@@ -68,6 +68,34 @@ describe('本予想 v12.9 主計算', () => {
     expect(good!).toBeGreaterThan(bad!);
   });
 
+  it('指数が全馬無いレース（ばんえい等）はフォーム点のみで順位・印・勝率が付く', () => {
+    const run = (pos: number) => [{ date: '2026-11-20', track: '帯広', surface: 'ダート', distance: 200, fieldSize: 8, positions: [pos, pos, pos] }];
+    const baneiMeta = { track: '帯広', distance: '200', surface: 'ダート', raceDate: '2026-12-14' };
+    const rows = calculateMainRanking([
+      horse(1, { _base: null, _recentIndex: null, pastRunEvidence: run(1) }),
+      horse(2, { _base: null, _recentIndex: null, pastRunEvidence: run(4) }),
+      horse(3, { _base: null, _recentIndex: null, pastRunEvidence: run(8) }),
+      horse(4, { _base: null, _recentIndex: null }),
+    ], baneiMeta);
+    expect(rows.find(h => h.umaban === '1')?._rank).toBe(1);
+    expect(rows.find(h => h.umaban === '1')?._autoMark).toBe('◎');
+    expect(rows.find(h => h.umaban === '3')?._rank).toBe(4);
+    // フォーム材料なし馬は中央値配置で順位が付く
+    expect(rows.find(h => h.umaban === '4')?._rank).not.toBeNull();
+    expect(rows.every(h => h._formOnlyRanking === true)).toBe(true);
+    const totalWin = rows.reduce((a, h) => a + h._winRate, 0);
+    expect(totalWin).toBeCloseTo(1, 6);
+    expect(rows.find(h => h.umaban === '1')?._winRate).toBeGreaterThan(rows.find(h => h.umaban === '3')?._winRate);
+  });
+
+  it('指数もフォーム材料も無いレースは従来どおり順位なし', () => {
+    const rows = calculateMainRanking([
+      horse(1, { _base: null, _recentIndex: null }),
+      horse(2, { _base: null, _recentIndex: null }),
+    ], meta);
+    expect(rows.every(h => h._rank === null && h._autoMark === '')).toBe(true);
+  });
+
   it('13頭以上では印が8頭まで付く', () => {
     const rows = calculateMainRanking(
       Array.from({ length: 13 }, (_, i) => horse(i + 1, { _base: 60 - i, _recentIndex: 60 - i })), meta);

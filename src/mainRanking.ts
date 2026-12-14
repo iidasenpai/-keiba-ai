@@ -115,6 +115,23 @@ export function calculateMainRanking(computed: any[], meta: any, options: MainRa
     .sort((a: any, b: any) => b.mixed - a.mixed || Number(a.umaban) - Number(b.umaban));
   const modelPoints = new Map<string, number>();
   mixedOrder.forEach((row: any, i: number) => modelPoints.set(row.id, cores[Math.min(i, cores.length - 1)]));
+  // フォームのみ順位（2026-12-14追加）: 指数コアを持つ馬が1頭もいないレース
+  // （帯広ばんえい等、タイム指数が提供されない開催）では、過去走フォーム点
+  // そのものをモデル点として順位・印・勝率を付ける。フォーム材料が無い馬は
+  // 中央値配置（指数なし救済と同じ考え方）。指数ありレースの計算は不変。
+  const formValues = enriched.filter((h: any) => !nonStarter(h))
+    .map((h: any) => h._formScore).filter((v: any): v is number => v !== null)
+    .slice().sort((a: number, b: number) => b - a);
+  const formOnly = !cores.length && formValues.length > 0;
+  const medianForm = !formValues.length ? null
+    : formValues.length % 2 ? formValues[(formValues.length - 1) / 2]
+    : (formValues[formValues.length / 2 - 1] + formValues[formValues.length / 2]) / 2;
+  if (formOnly) {
+    for (const h of enriched) {
+      if (nonStarter(h)) continue;
+      modelPoints.set(String(h.id), h._formScore ?? medianForm!);
+    }
+  }
   // 市場混合はオッズが全出走馬分そろった場合のみ。欠けたらモデル順位のまま。
   // 表示上限値（999.9等）は999.9でキャップして使う（marketSnapshot参照）。
   const oddsOf = (h: any) => cappedOddsValue(h?.odds);
@@ -123,11 +140,11 @@ export function calculateMainRanking(computed: any[], meta: any, options: MainRa
     ? active.map((h: any) => Math.log(oddsOf(h)!)).sort((a: number, b: number) => a - b)[Math.floor(fieldN / 2)]
     : 0;
   const scored = enriched.map((h: any) => {
-    if (nonStarter(h) || medianCore === null) {
-      return { ...h, _modelScore: null, _blendScore: null, _winScore: null, _selectionScore: null, _placeScore: null, _marketMixed: false };
+    if (nonStarter(h) || (medianCore === null && !formOnly)) {
+      return { ...h, _modelScore: null, _blendScore: null, _winScore: null, _selectionScore: null, _placeScore: null, _marketMixed: false, _formOnlyRanking: false };
     }
     // 指数なし馬は中央値配置で救済（未知ラベルは維持）。
-    const model = modelPoints.get(String(h.id)) ?? medianCore;
+    const model = modelPoints.get(String(h.id)) ?? medianCore!;
     const odds = oddsOf(h);
     const mw = options.marketWeight ?? MARKET_WEIGHT;
     const final = marketReady && odds !== null
@@ -136,6 +153,7 @@ export function calculateMainRanking(computed: any[], meta: any, options: MainRa
     return {
       ...h, _modelScore: model, _blendScore: final, _winScore: final,
       _selectionScore: final, _placeScore: final, _marketMixed: marketReady,
+      _formOnlyRanking: formOnly,
     };
   });
   const sorted = scored.filter((h: any) => h._blendScore !== null)

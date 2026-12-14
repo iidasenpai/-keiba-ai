@@ -46,6 +46,18 @@ export function predictionView(r: any): any {
   const actual = new Map<string,any>((r.horses || []).map((h: any) => [String(h.id), h]));
   return { ...r, horses: r.predictionLock.horses.map((h: any) => ({ ...h, finish: actual.get(String(h.id))?.finish || '', actualFinish:actual.get(String(h.id))?.actualFinish??null, raceStatus:actual.get(String(h.id))?.raceStatus??h.raceStatus??'' })) };
 }
+// 表示用: 保存時ロックに印が1つも無い場合（指数なし開催を旧版で保存した等）は、
+// 現在の入力からの再計算結果を表示に使う。保存済みロック自体は書き換えない
+// （集計・検証は従来どおりロックのまま）。ロックに印がある通常レースと、
+// 再計算でも印が付かないレースは従来どおりロック表示。
+export function hasPredictionMarks(horses: any[]): boolean {
+  return (horses || []).some((h: any) => !nonStarter(h) && (h.mark || h._autoMark));
+}
+export function displayPrediction(lockHorses: any[] | null, liveHorses: any[]): { horses: any[]; fromLock: boolean; marklessLockFallback: boolean } {
+  if (!lockHorses) return { horses: liveHorses, fromLock: false, marklessLockFallback: false };
+  if (hasPredictionMarks(lockHorses) || !hasPredictionMarks(liveHorses)) return { horses: lockHorses, fromLock: true, marklessLockFallback: false };
+  return { horses: liveHorses, fromLock: false, marklessLockFallback: true };
+}
 export function orderedPrediction(horses: any[]): any[] {
   return [...horses].filter(h => number(h.predictedScore) !== null || number(h._rank) !== null).sort((a,b) => {
     const ar = number(a._rank), br = number(b._rank);

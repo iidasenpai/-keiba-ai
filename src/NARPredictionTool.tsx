@@ -1,7 +1,4 @@
-import {createFullBackup,readFullBackup} from './fullBackup';
 import DeferredDetails,{useDesktopLayout,databasePage} from './DeferredDetails';
-import HistoryDetailPanel from './HistoryDetailPanel';
-import {applyDetailZip} from './historyDetailActions';
 import {oiPeakCandidate} from './oiPeakCandidate';
 import HorseInsightCard from './HorseInsightCard';
 import {historyIndex} from './horseInsights';
@@ -204,6 +201,8 @@ const PixelHorse = ({ size = 34 }: { size?: number }) => (
 );
 
 const PerformanceDashboard=lazy(()=>import('./PerformanceDashboard'));
+// 軽量化: 保存データ一覧を開いたときだけ必要なパネル（ZIP処理含む）は遅延読み込みする。
+const HistoryDetailPanel=lazy(()=>import('./HistoryDetailPanel'));
 export default function NARPredictionTool() {
   const [batchInbox,setBatchInbox]=useState<any>(null);
   const [batchTask,setBatchTask]=useState<any>(null);
@@ -295,8 +294,32 @@ export default function NARPredictionTool() {
   const live = useRef<any>({});
   const currentState = { engineVersion:12, batchInbox, raceDate, startTime, sourceName, sourceRaceId, gomaAxis, marketOn, revisionOf, raceName, raceNo, track, surface, distance, going, raceClass, paceType, learningOn, learned, historyCount, learningHistory, horses, weights, agariBonus, oddsOn, decayScale, oddsStrength, scanText };
   live.current = { state: currentState, savedRaces };
-  const validHistory = useMemo(() => savedRaces.filter(r=>r.status==='completed'&&!resultIssues(r).length).map(predictionView),[savedRaces]);
-  const learningRaces = useMemo(() => learningOn ? eligibleHistory(validHistory,new Date(Math.min(Date.now(),scheduledStart?Date.parse(scheduledStart):raceDate?Date.parse(raceDate+'T00:00:00+09:00'):Date.now())).toISOString(),activeSavedRaceId||undefined).filter(r=>verifiedBeforeStart(r)&&learningCompatible(r.predictionLock,predictionBuild)).map(r=>({...r,horses:r.horses.filter(h=>!nonStarter(h))})) : [],[validHistory,learningOn,scheduledStart,raceDate,activeSavedRaceId,predictionBuild]);
+  // 軽量化: 保存レースは更新時に新しいオブジェクトへ差し替わるため、レース単位の
+  // 整合性判定・表示用変換はWeakMapで再利用する（結果は従来と同一）。
+  const validHistoryCache = useRef(new WeakMap<any,any>());
+  const validHistory = useMemo(() => savedRaces.flatMap((r:any)=>{
+    if(r.status!=='completed')return [];
+    let view=validHistoryCache.current.get(r);
+    if(view===undefined){view=resultIssues(r).length?null:predictionView(r);validHistoryCache.current.set(r,view);}
+    return view?[view]:[];
+  }),[savedRaces]);
+  // 軽量化: 学習対象レースの中身が変わっていない間は配列の同一性を保ち、
+  // 学習系の全件再計算（replay・騎手・脚質・会場×距離等）が
+  // 日付変更やレース切替のたびに走らないようにする（対象集合は従来と同一）。
+  const learningRaceCache = useRef(new WeakMap<any,any>());
+  const learningRacesRef = useRef<any[]>([]);
+  const learningRaces = useMemo(() => {
+    if(!learningOn){learningRacesRef.current=[];return learningRacesRef.current;}
+    const next=eligibleHistory(validHistory,new Date(Math.min(Date.now(),scheduledStart?Date.parse(scheduledStart):raceDate?Date.parse(raceDate+'T00:00:00+09:00'):Date.now())).toISOString(),activeSavedRaceId||undefined).filter(r=>verifiedBeforeStart(r)&&learningCompatible(r.predictionLock,predictionBuild)).map((r:any)=>{
+      let mapped=learningRaceCache.current.get(r);
+      if(!mapped){mapped={...r,horses:r.horses.filter((h:any)=>!nonStarter(h))};learningRaceCache.current.set(r,mapped);}
+      return mapped;
+    });
+    const prev=learningRacesRef.current;
+    if(prev.length===next.length&&prev.every((r,i)=>r===next[i]))return prev;
+    learningRacesRef.current=next;
+    return next;
+  },[validHistory,learningOn,scheduledStart,raceDate,activeSavedRaceId,predictionBuild]);
   const abVerification = useMemo(() => analysisOpen ? abSummary(savedRaces) : {count:0,a:0,b:0}, [savedRaces,analysisOpen]);
   const persist = async (nextRaces: any[], statePatch: any = {}, options: any = {}) => {
     const state = { ...live.current.state, ...statePatch };
@@ -454,6 +477,7 @@ export default function NARPredictionTool() {
       if(committing.current)throw new Error('別の保存処理中です。完了後にもう一度押してください');
       if(!storageReady)throw new Error('保存データを正しく読み込めていないため、全データ保存は中止しました');
       const snapshot=live.current;
+      const {createFullBackup}=await import('./fullBackup');
       const blob=await createFullBackup(snapshot.state,snapshot.savedRaces,(stage,n,total)=>{if(n%10===0||n===total)setBackupMessage(`全データZIP ${stage}中 ${n}/${total}レース。画面を閉じずにお待ちください。`);});
       setBackupReady({url:URL.createObjectURL(blob),name:`nar-ai-full-backup-${new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})}.zip`,count:snapshot.savedRaces.length,bytes:blob.size});
       setBackupMessage('ZIPの作成・内容検証が完了しました。下の「ZIPを端末に保存」を押してください。まだ端末への保存は完了していません。');
@@ -472,6 +496,7 @@ export default function NARPredictionTool() {
       backupBusyRef.current=true;setBackupBusy(true);let ownsCommit=false;
       try {
           setBackupMessage('バックアップを読み込んでいます。');
+          const {readFullBackup}=await import('./fullBackup');
           const data = await readFullBackup(file,(n,total)=>{if(n%10===0||n===total)setBackupMessage(`バックアップ読込中 ${n}/${total}レース`);});
           if (data?.type !== "nar-ai-full-backup" || !data?.state || !Array.isArray(data?.savedRaces)) {
             throw new Error("地方競馬AIの全データバックアップではありません");
@@ -3478,6 +3503,7 @@ export default function NARPredictionTool() {
     if (!storageReady || committing.current) throw new Error('保存処理中です。完了後に再試行してください');
     committing.current = true;
     try {
+      const {applyDetailZip}=await import('./historyDetailActions');
       const next = await applyDetailZip(live.current.savedRaces, zip, restore);
       if (next.count) { await persist(next.records); setSavedRaces(next.records); }
       return next.count;
@@ -3704,12 +3730,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">保存データを読み込んでいます。画面を閉じずにお待ちください。</p><p className="mt-2 text-xs">起動修正2・2026年11月7日</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">保存データを読み込んでいます。画面を閉じずにお待ちください。</p><p className="mt-2 text-xs">更新 2026-12-18・起動軽量化</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-14・帯広表示2</span><button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-18・起動軽量化</span><button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -4292,7 +4318,7 @@ export default function NARPredictionTool() {
             </div>
             <button onClick={() => setSavedRacesOpen(false)} className="text-xs text-slate-400">閉じる</button>
           </div>
-          <HistoryDetailPanel records={savedRaces} onApply={applyHistoryDetails}/>
+          <Suspense fallback={null}><HistoryDetailPanel records={savedRaces} onApply={applyHistoryDetails}/></Suspense>
           {savedRaces.length>50&&<div className="mb-2 flex items-center justify-between text-xs"><button disabled={savedPage===0} onClick={()=>setSavedPage(p=>Math.max(0,p-1))}>前へ</button><span>{Math.min(savedPage,Math.max(0,Math.ceil(savedRaces.length/50)-1))+1} / {Math.ceil(savedRaces.length/50)}ページ（各50件）</span><button disabled={(savedPage+1)*50>=savedRaces.length} onClick={()=>setSavedPage(p=>p+1)}>次へ</button></div>}
           {savedRaces.length === 0 ? (
             <div className="rounded bg-slate-50 p-4 text-center text-xs text-slate-400">保存済みレースはありません。</div>
@@ -4357,7 +4383,7 @@ export default function NARPredictionTool() {
       </div>
       </section>
       </fieldset>
-      <footer className="workspace-footer"><PixelHorse size={24}/><span>NAR NOTE</span><p>予想と結果を記録して、自分の得意を知る。</p><button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}>先頭へ ↑</button></footer>
+      <footer className="workspace-footer"><PixelHorse size={24}/><span>NAR NOTE</span><p>予想と結果を記録して、自分の得意を知る。</p><a href="?rescue=1" style={{fontSize:11,opacity:.6}}>保存データの救出</a><button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}>先頭へ ↑</button></footer>
       {batchTask&&<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div className="rounded-xl bg-white p-5 text-sm"><p>一括予想・保存中 {batchTask.index+1} / {batchTask.drafts.length}</p><p className="mt-2">完了まで画面を開いたままにしてください。</p><button onClick={()=>{batchCancel.current=true;}} className="mt-3 rounded border px-4 py-2">現在の保存後に中止</button></div></div>}
     </div>
   );

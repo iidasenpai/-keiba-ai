@@ -27,8 +27,12 @@ export function base64ByteStream(text:string,start=0,end=text.length):ReadableSt
   return new ReadableStream<Uint8Array>({pull(controller){
     if(offset>=end){controller.close();return;}
     const next=Math.min(end,offset+65536),part=text.slice(offset,next);
-    if(!/^[A-Za-z0-9+/]*={0,2}$/.test(part)||(next<end&&part.includes('='))||(end-start)%4!==0){controller.error(new Error('保存データのbase64が不正です'));return;}
-    const binary=atob(part),bytes=new Uint8Array(binary.length);
+    // 起動高速化: 数十MB全体への正規表現走査をやめ、長さと末尾パディングだけ確認する。
+    // 不正文字はatobが例外を投げ、破損はgzip/JSON側でも検出される。
+    if((end-start)%4!==0||(next<end&&part.includes('='))||(next===end&&!/^[A-Za-z0-9+/]*={0,2}$/.test(part.slice(-4)))){controller.error(new Error('保存データのbase64が不正です'));return;}
+    let binary:string;
+    try{binary=atob(part);}catch{controller.error(new Error('保存データのbase64が不正です'));return;}
+    const bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     offset=next;controller.enqueue(bytes);
   }});

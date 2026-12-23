@@ -1,17 +1,18 @@
 import {packArchiveRecord} from './archivePacking';
 import {commentScore} from './assessments';
 // v12: pure scoring, evidence and archive helpers. Historical records are never migrated in place.
-export const MODEL_VERSION = 'nar-safe-v12.9';
-export const MODEL_BUILD = 'v12.9-main-ranking-20261210';
+export const MODEL_VERSION = 'nar-safe-v13.0';
+export const MODEL_BUILD = 'v13.0-accuracy-20261223';
 // 学習（replayLearning）に使える保存予想の版。既定は現行版のみ。
 // 採点の変更が学習済みの補正値を無効にしないと判断した更新では、旧版をここへ追加して学習を引き継ぐ。
 // （MODEL_VERSION/MODEL_BUILD を上げても、追加しない限り従来どおり学習は初期値から再開）
 // v12.8: 本予想の順位付けを「近走+基礎点ブレンド」へ変更したが、学習する補正値そのものの計算方法は
 // 変えていないため、v12.7 の学習は引き継ぐ。
+// v13.0: 精度複合3点（弱気語-6/追込×短直線-4/6-7位×朝人気5以内+3）を追加。学習補正値の計算方法は不変のため旧版学習を引き継ぐ。
 // v12.9: 本予想を市場確率混合+フォーム混合+近走α0.85+救済+調教/コメントへ変更したが、
 // 学習する補正値そのものの計算方法は変えていないため、v12.7・v12.8 の学習は引き継ぐ。
-export const LEARNING_COMPATIBLE_VERSIONS: string[] = ['nar-safe-v12.7', 'nar-safe-v12.8'];
-export const LEARNING_COMPATIBLE_BUILDS: string[] = ['v12.7-sha256-ff139cfde9ed19d579a2e6058bf2b8da36a03829cbbf19522b287ff07e1d02ee', 'v12.8-blend-20261207'];
+export const LEARNING_COMPATIBLE_VERSIONS: string[] = ['nar-safe-v12.7', 'nar-safe-v12.8', 'nar-safe-v12.9'];
+export const LEARNING_COMPATIBLE_BUILDS: string[] = ['v12.7-sha256-ff139cfde9ed19d579a2e6058bf2b8da36a03829cbbf19522b287ff07e1d02ee', 'v12.8-blend-20261207', 'v12.9-main-ranking-20261210'];
 export const learningCompatible = (lock: any, currentBuild: string): boolean =>
   !!lock && (lock.modelVersion === MODEL_VERSION || LEARNING_COMPATIBLE_VERSIONS.includes(lock.modelVersion))
   && (lock.build === currentBuild || LEARNING_COMPATIBLE_BUILDS.includes(lock.build));

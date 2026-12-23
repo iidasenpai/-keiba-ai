@@ -34,7 +34,7 @@ describe('startup archive work',()=>{
  });
  it('shows the app before expanding the saved-race archive, without the heavy loading screen',()=>{
   expect(toolSource).not.toContain('保存データを読み込んでいます。画面を閉じずにお待ちください');
-  expect(toolSource).toContain('更新 2026-12-23・波乱度較正＋白カード');
+  expect(toolSource).toContain('更新 2026-12-23・精度複合3点');
   expect(toolSource).toContain('保存レース読込中…');
   // 画面表示(setLoaded)が保存レース展開(decodeArchive)より前にあること。
   expect(toolSource.indexOf('setLoaded(true)')).toBeLessThan(toolSource.indexOf('decodeArchive(saved.value)'));

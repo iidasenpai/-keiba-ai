@@ -1,7 +1,12 @@
 import { finite, nonStarter, fieldProbabilities } from './modelSafety';
 import { cappedOddsValue } from './marketSnapshot';
 
-// 本予想の主計算（v12.9）: 2026-12-07〜12-10 正式157Rの前半/後半検証
+// 本予想の主計算（v13.0）: v12.9に精度複合3点（2026-12-23検証・ユーザー承認）を追加。
+//  6. 調教弱気語5語の減点-6（n=55 勝1・圏3・回収4.0%）。
+//  7. 追込×直線240m以下の減点-4（A/E0.46）。
+//  8. 補正前6-7位×朝人気5位以内の加点+3（圏31.5%・回収105%）。
+// 複合で捕捉71.4→73.6%（formal154R、同一データ係数選択の過学習分を含む）。
+// 旧主計算（v12.9）: 2026-12-07〜12-10 正式157Rの前半/後半検証
 // （app-improvement-investigation-2026-12-10）で両半とも改善した5項目を統合。
 //  1. 市場確率混合: モデル確率（温度16）と市場確率を50:50で幾何混合。
 //     オッズが全出走馬分そろわないレースでは混合せずモデル順位にフォールバック。
@@ -11,10 +16,37 @@ import { cappedOddsValue } from './marketSnapshot';
 //  5. 調教・コメント小幅復活: 旧補正スタックの換算をコア点へ加点。
 // 保存済み予想は書き換えない。今後の計算にだけ効く。
 
-export const MAIN_RANKING_VERSION = 'main-ranking-v12.9';
+export const MAIN_RANKING_VERSION = 'main-ranking-v13.0';
 export const RECENT_ALPHA = 0.85;
 export const MARKET_TEMPERATURE = 16;
 export const MARKET_WEIGHT = 0.5;
+
+
+// 精度複合3点（v13.0）の材料。
+export const WEAK_TRAINING_PHRASES = ['もう一追い欲しい','この馬なり安定','特に変化なく','力強さに欠け','この一追いで良化'];
+// 会場別直線長（ゴールまで、course-list-2026-12-22）。門別は内218/外330、大井は内286/外右386/外左300のため
+// 240m以下に該当しない側（外）で扱い減点しない。帯広はばんえいのため対象外。
+export const STRAIGHT_LENGTH: Record<string, number> = {
+  盛岡:300, 水沢:245, 浦和:220, 船橋:308, 大井:386, 川崎:300, 金沢:236,
+  笠松:201, 名古屋:240, 園田:213, 姫路:230, 高知:200, 佐賀:200, 門別:330,
+};
+export function hasWeakTrainingPhrase(horse: any): boolean {
+  const note = String(horse?.trainingNote || '');
+  const summary = note.split('\n')[0] || '';
+  return WEAK_TRAINING_PHRASES.some(w => summary.includes(w));
+}
+export function isCloser(horse: any): boolean {
+  if (String(horse?.runningStyle || '') === '追') return true;
+  const runs = Array.isArray(horse?.pastRunEvidence) ? horse.pastRunEvidence : [];
+  const ratios: number[] = [];
+  for (const r of runs.slice(0, 5)) {
+    const positions = (Array.isArray(r?.positions) ? r.positions : []).filter((x: any) => finite(x) !== null && Number(x) > 0);
+    const n = Number(r?.fieldSize);
+    if (positions.length && n >= 2) ratios.push(Number(positions[0]) / n);
+  }
+  if (ratios.length < 2) return false;
+  return ratios.reduce((a, b) => a + b, 0) / ratios.length >= 0.7;
+}
 
 const clamp = (x: number, l: number, u: number) => Math.max(l, Math.min(u, x));
 
@@ -156,11 +188,30 @@ export function calculateMainRanking(computed: any[], meta: any, options: MainRa
       _formOnlyRanking: formOnly,
     };
   });
-  const sorted = scored.filter((h: any) => h._blendScore !== null)
+  // 精度複合3点（v13.0）: 補正前順位と朝人気（オッズ順）で判定し最終点へ加減点。
+  // 6-7位判定は市場混合前のモデル順位（検証時のモデル順位に合わせる）。
+  const preOrder = scored.filter((h: any) => h._modelScore !== null && h._modelScore !== undefined)
+    .slice().sort((a: any, b: any) => b._modelScore - a._modelScore || Number(a.umaban) - Number(b.umaban));
+  const preRank = new Map<string, number>(preOrder.map((h: any, i: number) => [String(h.id), i + 1]));
+  const popOrder = marketReady ? active.slice().sort((a: any, b: any) => oddsOf(a)! - oddsOf(b)! || Number(a.umaban) - Number(b.umaban)) : [];
+  const popularity = new Map<string, number>(popOrder.map((h: any, i: number) => [String(h.id), i + 1]));
+  const straight = STRAIGHT_LENGTH[String(meta?.track || '')];
+  const adjusted = scored.map((h: any) => {
+    if (h._blendScore === null) return { ...h, _accuracyAdj: 0, _accuracyAdjDetail: null };
+    const weak = hasWeakTrainingPhrase(h) ? -6 : 0;
+    const closer = straight !== undefined && straight <= 240 && isCloser(h) ? -4 : 0;
+    const pr = preRank.get(String(h.id)), pop = popularity.get(String(h.id));
+    const swap = pr !== undefined && pr >= 6 && pr <= 7 && pop !== undefined && pop <= 5 ? 3 : 0;
+    const adj = weak + closer + swap;
+    const final = h._blendScore + adj;
+    return { ...h, _blendScore: final, _winScore: final, _selectionScore: final, _placeScore: final,
+      _accuracyAdj: adj, _accuracyAdjDetail: { weak, closer, swap, preRank: pr ?? null, popularity: pop ?? null } };
+  });
+  const sorted = adjusted.filter((h: any) => h._blendScore !== null)
     .slice().sort((a: any, b: any) => b._blendScore - a._blendScore || Number(a.umaban) - Number(b.umaban));
   const rankMap = new Map<string, number>(sorted.map((h: any, i: number) => [String(h.id), i]));
-  const fieldRates = fieldProbabilities(scored);
-  return scored.map((h: any) => {
+  const fieldRates = fieldProbabilities(adjusted);
+  return adjusted.map((h: any) => {
     const idx = rankMap.get(String(h.id));
     const reference = fieldRates.get(String(h.id));
     return {

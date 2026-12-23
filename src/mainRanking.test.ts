@@ -102,3 +102,35 @@ describe('本予想 v12.9 主計算', () => {
     expect(rows.filter(h => h._autoMark).length).toBe(8);
   });
 });
+
+describe('精度複合3点 v13.0', () => {
+  const sonoda = { track: '園田', distance: '1230', surface: 'ダート', raceDate: '2026-12-24' };
+  it('調教弱気語で-6', () => {
+    const rows = calculateMainRanking([
+      horse(1, { _base: 60, _recentIndex: 60, trainingNote: 'もう一追い欲しい →\n中間軽め' }),
+      horse(2, { _base: 58, _recentIndex: 58, trainingNote: '順調 →' }),
+    ], sonoda);
+    expect(rows.find(h => h.umaban === '1')?._accuracyAdjDetail.weak).toBe(-6);
+    expect(rows.find(h => h.umaban === '2')?._rank).toBe(1);
+  });
+  it('追込×直線240m以下で-4、長直線では減点なし', () => {
+    const closer = { runningStyle: '追', pastRunEvidence: [
+      { date: '2026-12-01', track: '園田', surface: 'ダート', distance: 1230, fieldSize: 10, positions: [9, 9, 8, 5] },
+      { date: '2026-11-20', track: '園田', surface: 'ダート', distance: 1230, fieldSize: 10, positions: [10, 9, 7, 4] },
+    ]};
+    const rows = calculateMainRanking([horse(1, { _base: 60, _recentIndex: 60, ...closer }), horse(2, { _base: 58, _recentIndex: 58 })], sonoda);
+    expect(rows.find(h => h.umaban === '1')?._accuracyAdjDetail.closer).toBe(-4);
+    const oi = calculateMainRanking([horse(1, { _base: 60, _recentIndex: 60, ...closer }), horse(2, { _base: 58, _recentIndex: 58 })],
+      { track: '大井', distance: '1200', surface: 'ダート', raceDate: '2026-12-24' });
+    expect(oi.find(h => h.umaban === '1')?._accuracyAdjDetail.closer).toBe(0);
+  });
+  it('補正前6-7位×朝人気5以内で+3', () => {
+    const mk = (n: number, score: number, odds: string) => horse(n, { _base: score, _recentIndex: score, odds });
+    const rows = calculateMainRanking([
+      mk(1, 70, '2.0'), mk(2, 68, '3.0'), mk(3, 66, '4.0'), mk(4, 64, '5.0'),
+      mk(5, 62, '6.0'), mk(6, 60, '2.5'), mk(7, 58, '30.0'), mk(8, 40, '50.0'),
+    ], sonoda);
+    const six = rows.find(h => h.umaban === '6');
+    expect(six?._accuracyAdjDetail.swap).toBe(3);
+  });
+});

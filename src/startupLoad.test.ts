@@ -34,7 +34,7 @@ describe('startup archive work',()=>{
  });
  it('shows the app before expanding the saved-race archive, without the heavy loading screen',()=>{
   expect(toolSource).not.toContain('保存データを読み込んでいます。画面を閉じずにお待ちください');
-  expect(toolSource).toContain('更新 2026-12-23・展開予想を予想ページへ');
+  expect(toolSource).toContain('更新 2026-12-23・展開予想較正（実通過順）');
   expect(toolSource).toContain('保存レース読込中…');
   // 画面表示(setLoaded)が保存レース展開(decodeArchive)より前にあること。
   expect(toolSource.indexOf('setLoaded(true)')).toBeLessThan(toolSource.indexOf('decodeArchive(saved.value)'));

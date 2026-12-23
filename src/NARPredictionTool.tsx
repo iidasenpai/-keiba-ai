@@ -9,6 +9,7 @@ import {venueModel,VENUE_MODEL_VERSION} from './venueModel';
 import VenueModelPanel from './VenueModelPanel';
 import {probabilityCandidates} from './probabilityCandidates';
 import {calculateMainRanking} from './mainRanking';
+import {resolvePaceScore,paceLabelFromScore} from './paceCalibration';
 import {shadowRankings} from './shadowCandidates';
 import CombinedReferencePanel from './CombinedReferencePanel';
 import {structuredTrainingFields,trainingCandidateInputs} from './structuredTraining';
@@ -2948,7 +2949,7 @@ export default function NARPredictionTool() {
   const flowPrediction = useMemo(() => {
     const runners:any[] = ranked.filter((h:any) => h.umaban);
     const n = runners.length;
-    if (n < 2) return { stages: [], paceLabel: paceType || "M", paceScore: 50, summary: "", beneficiaries: [], risks: [], focus: null, evidence: 0, escapeCount: 0, forwardCount: 0, leaders: [] };
+    if (n < 2) return { stages: [], paceLabel: paceType || "M", paceScore: 50, summary: "", beneficiaries: [], risks: [], focus: null, evidence: 0, escapeCount: 0, forwardCount: 0, frontCount: 0, escapeStyleCount: 0, leaders: [] };
     const maxU = Math.max(...runners.map((h:any)=>Number(h.umaban)||1), n);
     const stylePos:any = { "逃":0.10, "先":0.27, "自在":0.42, "差":0.57, "追":0.76 };
     const styleLane:any = { "逃":0.30, "先":0.42, "自在":0.50, "差":0.60, "追":0.68 };
@@ -3054,10 +3055,13 @@ export default function NARPredictionTool() {
     // スタート予測から隊列圧を計算し、入力されたS/M/Hと合成する。
     const escapeCount = baseRows.filter((h:any)=>h.runningStyle==="逃" || h.startPct<0.17).length;
     const forwardCount = baseRows.filter((h:any)=>h.startPct<0.34).length;
-    const userPaceBase = paceType==="H"?72:paceType==="S"?28:50;
-    const pressure = (escapeCount-1)*8 + Math.max(0,forwardCount-3)*3.5;
-    const paceScore = Math.round(clamp(userPaceBase*0.72 + (50+pressure)*0.28,12,90));
-    const inferredPace = paceScore>=64?"H":paceScore<=38?"S":"M";
+    // ペース較正2026-12-23（formal154R・実通過順）: 現行pressureは前半ラップと無相関(ρ-0.04)で
+    // AUTO全M化していた。脚質構成 frontCount が相関(ρ+0.33)。分布S18%/M63%/H19%。
+    // Hで差追圏は下がる(26→24→19%)ため、ペース補正は現行の1/4に縮小。
+    const frontCount = baseRows.filter((h:any)=>["逃","先"].includes(h.runningStyle||"")).length;
+    const escapeStyleCount = baseRows.filter((h:any)=>h.runningStyle==="逃").length;
+    const paceScore = resolvePaceScore(paceType, frontCount, escapeStyleCount);
+    const inferredPace = paceLabelFromScore(paceScore);
 
     const scoreSorted = baseRows.filter((h:any)=>h._finalScore!==null).slice().sort((a:any,b:any)=>Number(b._finalScore)-Number(a._finalScore));
     const scoreRank = new Map(scoreSorted.map((h:any,i:number)=>[String(h.id),i]));
@@ -3075,15 +3079,15 @@ export default function NARPredictionTool() {
       // 向正面：初期位置を引き継ぎつつ、Hなら差し追込が徐々に詰め、逃先は少し消耗。
       let midPct = (h._flowMd.pct ?? h.startPct)*0.42 + h.startPct*0.36 + style*0.12 + (0.5-styleLearn*0.10-jockey*0.045)*0.10;
       if (inferredPace==="H") {
-        if (h.runningStyle==="逃") midPct += 0.055;
-        else if (h.runningStyle==="先") midPct += 0.025;
-        else if (h.runningStyle==="差") midPct -= 0.030;
-        else if (h.runningStyle==="追") midPct -= 0.045;
+        if (h.runningStyle==="逃") midPct += 0.014;
+        else if (h.runningStyle==="先") midPct += 0.006;
+        else if (h.runningStyle==="差") midPct -= 0.008;
+        else if (h.runningStyle==="追") midPct -= 0.011;
       } else if (inferredPace==="S") {
-        if (h.runningStyle==="逃") midPct -= 0.040;
-        else if (h.runningStyle==="先") midPct -= 0.025;
-        else if (h.runningStyle==="差") midPct += 0.020;
-        else if (h.runningStyle==="追") midPct += 0.050;
+        if (h.runningStyle==="逃") midPct -= 0.010;
+        else if (h.runningStyle==="先") midPct -= 0.006;
+        else if (h.runningStyle==="差") midPct += 0.005;
+        else if (h.runningStyle==="追") midPct += 0.013;
       }
       midPct -= movement*0.08;
       midPct = clamp(midPct,0.02,0.97);
@@ -3096,15 +3100,15 @@ export default function NARPredictionTool() {
       const form = clamp((Number(h._formAdj||0)+Number(h._recentAdj||0))/3,-1,1);
       let turnPct = (h._flowTn.pct ?? midPct)*0.34 + midPct*0.28 + abilityPct*0.15 + (0.5-paceFit*0.13-context*0.06-form*0.06)*0.11 + (0.5-movement)*0.12;
       if (inferredPace==="H") {
-        if (h.runningStyle==="逃") turnPct += 0.105;
-        else if (h.runningStyle==="先") turnPct += 0.055;
-        else if (h.runningStyle==="差") turnPct -= 0.070;
-        else if (h.runningStyle==="追") turnPct -= 0.105;
+        if (h.runningStyle==="逃") turnPct += 0.026;
+        else if (h.runningStyle==="先") turnPct += 0.014;
+        else if (h.runningStyle==="差") turnPct -= 0.018;
+        else if (h.runningStyle==="追") turnPct -= 0.026;
       } else if (inferredPace==="S") {
-        if (h.runningStyle==="逃") turnPct -= 0.075;
-        else if (h.runningStyle==="先") turnPct -= 0.045;
-        else if (h.runningStyle==="差") turnPct += 0.050;
-        else if (h.runningStyle==="追") turnPct += 0.095;
+        if (h.runningStyle==="逃") turnPct -= 0.019;
+        else if (h.runningStyle==="先") turnPct -= 0.011;
+        else if (h.runningStyle==="差") turnPct += 0.013;
+        else if (h.runningStyle==="追") turnPct += 0.024;
       }
       turnPct -= movement*0.16;
       turnPct -= paceFit*0.035;
@@ -3114,15 +3118,15 @@ export default function NARPredictionTool() {
       // 「追込だから上げる」ではなく、過去の位置上昇と指数の裏付けがある馬だけ大きく動かす。
       let closePower = recentZ*0.032 + finishZ*0.030 + totalZ*0.038 + movement*0.18 + paceFit*0.035;
       if (inferredPace==="H") {
-        if (h.runningStyle==="追") closePower += 0.075;
-        else if (h.runningStyle==="差") closePower += 0.055;
-        else if (h.runningStyle==="逃") closePower -= 0.085;
-        else if (h.runningStyle==="先") closePower -= 0.040;
+        if (h.runningStyle==="追") closePower += 0.019;
+        else if (h.runningStyle==="差") closePower += 0.014;
+        else if (h.runningStyle==="逃") closePower -= 0.021;
+        else if (h.runningStyle==="先") closePower -= 0.010;
       } else if (inferredPace==="S") {
-        if (h.runningStyle==="逃") closePower += 0.060;
-        else if (h.runningStyle==="先") closePower += 0.035;
-        else if (h.runningStyle==="差") closePower -= 0.040;
-        else if (h.runningStyle==="追") closePower -= 0.080;
+        if (h.runningStyle==="逃") closePower += 0.015;
+        else if (h.runningStyle==="先") closePower += 0.009;
+        else if (h.runningStyle==="差") closePower -= 0.010;
+        else if (h.runningStyle==="追") closePower -= 0.020;
       }
       // 同じペースで指数実績がある場合だけ小幅に確信を足す。
       if (paceHist.value!==null && paceHist.used>0) closePower += clamp((Number(paceHist.value)-Number(h._recentIndex||paceHist.value))/60,-0.025,0.025);
@@ -3184,15 +3188,19 @@ export default function NARPredictionTool() {
 
     const goalSorted = raw.slice().sort((a:any,b:any)=>a.goalPct-b.goalPct);
     const leaders = raw.slice().sort((a:any,b:any)=>a.turnPct-b.turnPct).slice(0,Math.min(3,raw.length));
-    const beneficiaries = raw.slice().sort((a:any,b:any)=>(b.turnPct-b.goalPct)-(a.turnPct-a.goalPct)).slice(0,3);
-    const risks = raw.slice().sort((a:any,b:any)=>(b.goalPct-b.startPct)-(a.goalPct-a.startPct)).slice(0,2);
+    // 較正2026-12-23: Hで差追圏は下がるため展開利候補から外す。内枠1-2×差追は圏19.0%・A/E0.65で不利懸念へ。
+    const benPool = inferredPace==="H" ? raw.filter((h:any)=>!["差","追"].includes(h.runningStyle||"")) : raw;
+    const beneficiaries = benPool.slice().sort((a:any,b:any)=>(b.turnPct-b.goalPct)-(a.turnPct-a.goalPct)).slice(0,3);
+    const innerRear = raw.filter((h:any)=>(h.flowWaku??9)<=2 && ["差","追"].includes(h.runningStyle||""));
+    const riskBase = raw.slice().sort((a:any,b:any)=>(b.goalPct-b.startPct)-(a.goalPct-a.startPct));
+    const risks = [...innerRear, ...riskBase.filter((h:any)=>!innerRear.includes(h))].slice(0,3);
     const leadText = leaders.length ? leaders.map((h:any)=>`${h.umaban}${isUsableHorseName(h.name)?h.name:""}`).join("・") : "未判定";
     const goalText = goalSorted.slice(0,3).map((h:any)=>`${h.umaban}${isUsableHorseName(h.name)?h.name:""}`).join("・");
-    const paceExplain = inferredPace==="H" ? "前方勢の消耗を強め、後半進出実績のある差し・追込を浮上" : inferredPace==="S" ? "前残りを強め、後方勢の届きにくさを反映" : "極端な前崩れ/前残りを抑えた中間展開";
+    const paceExplain = inferredPace==="H" ? "前方勢が厚く前半は速くなりやすい構成。過去154RではHで差追の馬券内率はむしろ下がった" : inferredPace==="S" ? "前方勢が薄い構成。過去154Rでは差追が届きやすく、序盤先頭は残りにくかった" : "前方勢は標準的な構成";
     const summary = `${inferredPace}寄り。4角先頭圏は ${leadText}。ゴール前の浮上候補は ${goalText}。${paceExplain}。`;
     const focus = flowFocusId ? raw.find((h:any)=>String(h.id)===String(flowFocusId)) || null : null;
     const evidence = raw.reduce((a:number,h:any)=>a+(h.flowReasons?.length||0),0);
-    return { stages, paceLabel:inferredPace, paceScore, summary, beneficiaries, risks, focus, evidence, escapeCount, forwardCount, leaders };
+    return { stages, paceLabel:inferredPace, paceScore, summary, beneficiaries, risks, focus, evidence, escapeCount, forwardCount, frontCount, escapeStyleCount, leaders };
   }, [ranked, track, distance, paceType, flowFocusId]);
 
   const raceAnalytics = useMemo(() => {
@@ -3766,12 +3774,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・展開予想を予想ページへ</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・展開予想較正（実通過順）</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・展開予想を予想ページへ</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・展開予想較正（実通過順）</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3809,7 +3817,9 @@ export default function NARPredictionTool() {
         <div className="mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
           <div className="flex items-center justify-between gap-2"><div className="font-black text-slate-900">🏇 展開予想</div><span className="text-[10px] font-bold text-slate-400">参考表示・印には未反映</span></div>
           <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-slate-700">
+            <span className="rounded-full bg-slate-100 px-2 py-1">ペース {flowPrediction.paceLabel}（{flowPrediction.paceScore}）</span>
             <span className="rounded-full bg-slate-100 px-2 py-1">逃げ候補 {flowPrediction.escapeCount}頭</span>
+            <span className="rounded-full bg-slate-100 px-2 py-1">逃・先 {flowPrediction.frontCount}頭</span>
             <span className="rounded-full bg-slate-100 px-2 py-1">前方勢 {flowPrediction.forwardCount}頭</span>
             <span className="rounded-full bg-slate-100 px-2 py-1">4角先頭圏 {flowPrediction.leaders.map((h:any)=>`${h.umaban}${h.name||""}`).join("・")||"未判定"}</span>
           </div>
@@ -3818,7 +3828,7 @@ export default function NARPredictionTool() {
             <div className="rounded-lg bg-emerald-50 p-2"><div className="text-[10px] font-black text-emerald-800">展開利候補（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`pben-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-emerald-800">{h.umaban} {h.name}</span>)}</div></div>
             <div className="rounded-lg bg-rose-50 p-2"><div className="text-[10px] font-black text-rose-800">展開不利懸念（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`prisk-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-rose-800">{h.umaban} {h.name}</span>)}</div></div>
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-slate-400">隊列図は「入力」タブ。ペースS/M/H判定はAUTOではほぼM固定のため表示していません。逃げ・先行勢の数は過去188Rで着順との関係が確認できた材料です。</p>
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-400">隊列図は「入力」タブ。ペース判定は2026-12-23に実通過順154Rで較正（S18%/M63%/H19%）。単騎逃げは馬券内54%（市場織り込み済み）、前方勢6頭以上の差追は14.9%、内枠1-2の差追は19.0%と低め。表示のみで印には未反映です。</p>
         </div>
         )}
         <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>

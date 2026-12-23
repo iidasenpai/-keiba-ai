@@ -2948,7 +2948,7 @@ export default function NARPredictionTool() {
   const flowPrediction = useMemo(() => {
     const runners:any[] = ranked.filter((h:any) => h.umaban);
     const n = runners.length;
-    if (n < 2) return { stages: [], paceLabel: paceType || "M", paceScore: 50, summary: "", beneficiaries: [], risks: [], focus: null, evidence: 0 };
+    if (n < 2) return { stages: [], paceLabel: paceType || "M", paceScore: 50, summary: "", beneficiaries: [], risks: [], focus: null, evidence: 0, escapeCount: 0, forwardCount: 0, leaders: [] };
     const maxU = Math.max(...runners.map((h:any)=>Number(h.umaban)||1), n);
     const stylePos:any = { "逃":0.10, "先":0.27, "自在":0.42, "差":0.57, "追":0.76 };
     const styleLane:any = { "逃":0.30, "先":0.42, "自在":0.50, "差":0.60, "追":0.68 };
@@ -3192,7 +3192,7 @@ export default function NARPredictionTool() {
     const summary = `${inferredPace}寄り。4角先頭圏は ${leadText}。ゴール前の浮上候補は ${goalText}。${paceExplain}。`;
     const focus = flowFocusId ? raw.find((h:any)=>String(h.id)===String(flowFocusId)) || null : null;
     const evidence = raw.reduce((a:number,h:any)=>a+(h.flowReasons?.length||0),0);
-    return { stages, paceLabel:inferredPace, paceScore, summary, beneficiaries, risks, focus, evidence };
+    return { stages, paceLabel:inferredPace, paceScore, summary, beneficiaries, risks, focus, evidence, escapeCount, forwardCount, leaders };
   }, [ranked, track, distance, paceType, flowFocusId]);
 
   const raceAnalytics = useMemo(() => {
@@ -3766,12 +3766,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・精度複合3点</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・展開予想を予想ページへ</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・精度複合3点</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・展開予想を予想ページへ</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3805,10 +3805,26 @@ export default function NARPredictionTool() {
           <div className="mt-2 space-y-1 text-[11px] text-gray-600">{raceAnalytics.reasons.slice(0,4).map((r)=><div key={r}>・{r}</div>)}</div>
           {raceAnalytics.bets.length > 0 && <div className="mt-3 rounded-lg bg-amber-50 p-2"><div className="text-[11px] font-black text-amber-900">参考買い目</div>{raceAnalytics.bets.map((b)=><div key={b} className="mt-1 text-xs font-bold text-amber-800">{b}</div>)}</div>}
         </div>
+        {flowPrediction.stages.length > 0 && (
+        <div className="mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2"><div className="font-black text-slate-900">🏇 展開予想</div><span className="text-[10px] font-bold text-slate-400">参考表示・印には未反映</span></div>
+          <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-slate-700">
+            <span className="rounded-full bg-slate-100 px-2 py-1">逃げ候補 {flowPrediction.escapeCount}頭</span>
+            <span className="rounded-full bg-slate-100 px-2 py-1">前方勢 {flowPrediction.forwardCount}頭</span>
+            <span className="rounded-full bg-slate-100 px-2 py-1">4角先頭圏 {flowPrediction.leaders.map((h:any)=>`${h.umaban}${h.name||""}`).join("・")||"未判定"}</span>
+          </div>
+          <div className="mt-2 text-xs leading-relaxed text-slate-600">{flowPrediction.summary}</div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg bg-emerald-50 p-2"><div className="text-[10px] font-black text-emerald-800">展開利候補（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`pben-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-emerald-800">{h.umaban} {h.name}</span>)}</div></div>
+            <div className="rounded-lg bg-rose-50 p-2"><div className="text-[10px] font-black text-rose-800">展開不利懸念（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`prisk-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-rose-800">{h.umaban} {h.name}</span>)}</div></div>
+          </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-400">隊列図は「入力」タブ。ペースS/M/H判定はAUTOではほぼM固定のため表示していません。逃げ・先行勢の数は過去188Rで着順との関係が確認できた材料です。</p>
+        </div>
+        )}
         <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <VenueModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock} shobu={shobuAssessment}/>
-        <p className="mx-3 mt-3 text-[10px] leading-relaxed text-gray-500">展開予想図と全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
+        <p className="mx-3 mt-3 text-[10px] leading-relaxed text-gray-500">展開予想図の隊列と全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
       </>) : (
         <div className="performance-empty mx-3 mt-3">
           <span>🎯</span>

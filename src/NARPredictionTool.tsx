@@ -204,6 +204,34 @@ const PixelHorse = ({ size = 34 }: { size?: number }) => (
 const PerformanceDashboard=lazy(()=>import('./PerformanceDashboard'));
 // 軽量化: 保存データ一覧を開いたときだけ必要なパネル（ZIP処理含む）は遅延読み込みする。
 const HistoryDetailPanel=lazy(()=>import('./HistoryDetailPanel'));
+
+// 展開予想図（隊列図）: 予想ページと入力タブで共通表示。表示のみで計算は flowPrediction の結果そのまま。
+function FlowDiagram({flowPrediction, flowFocusId, setFlowFocusId}: any) {
+  return (<>
+    <div className="mt-3 space-y-3">
+      {flowPrediction.stages.map((stage:any)=><div key={stage.label} className="flow-stage">
+        <div className="flow-stage-head">
+          <div className="text-sm font-black">{stage.label}</div>
+          <div className="flex items-center gap-3"><span className="flow-stage-sub">信頼度 {stage.confidence}</span><span className="text-sm font-black">進行方向 {stage.direction==="left"?"←":"→"}</span></div>
+        </div>
+        <div className="flow-track">
+          {[18,36,54,72,90].map((y)=><div key={`h-${y}`} className="flow-grid-h" style={{top:`${y}%`}} />)}
+          {[10,20,30,40,50,60,70,80,90].map((x)=><div key={`v-${x}`} className="flow-grid-v" style={{left:`${x}%`}} />)}
+          <div className="flow-edge" style={{top:8,left:8}}>内</div>
+          <div className="flow-edge" style={{bottom:8,left:8}}>外</div>
+          {stage.horses.map((h:any)=>{const wk=Number(h.flowWaku)||wakuOf(h.umaban); const wc=wk?WAKU_COLORS[wk]:{bg:"#fff",text:"#111",border:"#111"}; const active=String(flowFocusId)===String(h.id); return <button key={`${stage.label}-${h.id}`} onClick={()=>setFlowFocusId(active?"":String(h.id))} title={`${h.umaban} ${h.name}`} aria-label={`${h.umaban}番 ${h.name}`} className={`flow-horse${active?" active":""}`} style={{left:`${h.flowX}%`,top:`${h.flowY}%`,backgroundColor:wc.bg,color:wc.text,borderColor:wc.border}}>{h.umaban}</button>})}
+        </div>
+      </div>)}
+    </div>
+    {flowPrediction.focus ? <div className="flow-focus">
+      <div className="flex items-center justify-between gap-2"><div className="text-xs font-black">{flowPrediction.focus.umaban} {flowPrediction.focus.name}</div><div className="flow-focus-sub">位置予測信頼度 {flowPrediction.focus.flowConfidence}</div></div>
+      <div className="mt-1 flex flex-wrap gap-1">{(flowPrediction.focus.flowReasons||[]).map((r:string)=><span key={r} className="flow-reason">{r}</span>)}</div>
+      {flowPrediction.focus.flowMovementText&&<div className="flow-move">予測変化：{flowPrediction.focus.flowMovementText}</div>}
+      <div className="flow-note">馬番をもう一度タップすると閉じます。隊列は「最も起こりやすい1シナリオ」で、出遅れ・騎手判断・接触など当日の偶発要因は含みません。</div>
+    </div> : <div className="flow-hint">馬番をタップすると、その位置予測に使った主な根拠を表示します。</div>}
+  </>);
+}
+
 export default function NARPredictionTool() {
   const [batchInbox,setBatchInbox]=useState<any>(null);
   const [batchTask,setBatchTask]=useState<any>(null);
@@ -3774,12 +3802,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・展開予想較正（実通過順）</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-24・展開予想図と文字色</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・展開予想較正（実通過順）</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-24・展開予想図と文字色</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3798,15 +3826,15 @@ export default function NARPredictionTool() {
       </div>
       )}
       {raceAnalytics.marked.length > 0 ? (<>
-        <div className="mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
+        <div className="pred-readable mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
           <div className="mb-2 flex items-center justify-between gap-2"><div><div className="font-black text-indigo-900">🎯 本予想（印・順位）</div><div className="mt-0.5 text-[10px] text-gray-400">{ranked.some((h:any)=>h._formOnlyRanking)?'タイム指数がない開催のため、過去走フォーム点のみで順位・印を付けています（検証待ち・参考）':'順位は基礎点と近走指数の平均（ブレンド）で決定'}。13頭以上は8頭まで印を表示（保存済みレースは保存時の計算のまま{predictionDisplay.marklessLockFallback?'。ただしこのレースは保存時に印が付いていなかったため、現在の計算で表示しています':''}）</div></div><div className="shrink-0 text-[10px] font-bold text-indigo-500">印順</div></div>
           <div className="space-y-2">
-            {raceAnalytics.marked.map((h)=><div key={`pred-card-${h.id}`} className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
-              <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-black text-gray-700">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-600"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}{normalizeTrackName(track)!=="大井"&&h.venueEvidence?.referenceRank!=null&&<span className={normalizeTrackName(track)==="盛岡"?"text-purple-700 font-bold":"text-blue-700"}>専用参考 {h.venueEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}<span>期待値 <b>{h._valueScore}</b></span></div></div></div>
+            {raceAnalytics.marked.map((h)=><div key={`pred-card-${h.id}`} className="pred-horse-row rounded-xl border p-3">
+              <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="pred-umaban rounded-full px-2 py-0.5 text-xs font-black">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="pred-meta mt-1 flex flex-wrap gap-x-3 gap-y-1"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}{normalizeTrackName(track)!=="大井"&&h.venueEvidence?.referenceRank!=null&&<span className={normalizeTrackName(track)==="盛岡"?"text-purple-700 font-bold":"text-blue-700"}>専用参考 {h.venueEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}<span>期待値 <b>{h._valueScore}</b></span></div></div></div>
             </div>)}
           </div>
         </div>
-        <div className="mx-3 mt-3 rounded-xl border border-rose-200 bg-white p-3 shadow-sm">
+        <div className="pred-readable mx-3 mt-3 rounded-xl border border-rose-200 bg-white p-3 shadow-sm">
           <div className="font-black text-rose-900">🌊 波乱度</div>
           <div className="mt-1 flex items-end gap-2"><span className="text-4xl font-black text-rose-600">{raceAnalytics.chaos}</span><span className="pb-1 text-lg font-black">{raceAnalytics.label}</span></div>
           <div className="mt-2 h-2 overflow-hidden rounded bg-gray-100"><div className="h-full bg-rose-500" style={{width:`${raceAnalytics.chaos}%`}} /></div>
@@ -3814,27 +3842,28 @@ export default function NARPredictionTool() {
           {raceAnalytics.bets.length > 0 && <div className="mt-3 rounded-lg bg-amber-50 p-2"><div className="text-[11px] font-black text-amber-900">参考買い目</div>{raceAnalytics.bets.map((b)=><div key={b} className="mt-1 text-xs font-bold text-amber-800">{b}</div>)}</div>}
         </div>
         {flowPrediction.stages.length > 0 && (
-        <div className="mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-          <div className="flex items-center justify-between gap-2"><div className="font-black text-slate-900">🏇 展開予想</div><span className="text-[10px] font-bold text-slate-400">参考表示・印には未反映</span></div>
-          <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-slate-700">
-            <span className="rounded-full bg-slate-100 px-2 py-1">ペース {flowPrediction.paceLabel}（{flowPrediction.paceScore}）</span>
-            <span className="rounded-full bg-slate-100 px-2 py-1">逃げ候補 {flowPrediction.escapeCount}頭</span>
-            <span className="rounded-full bg-slate-100 px-2 py-1">逃・先 {flowPrediction.frontCount}頭</span>
-            <span className="rounded-full bg-slate-100 px-2 py-1">前方勢 {flowPrediction.forwardCount}頭</span>
-            <span className="rounded-full bg-slate-100 px-2 py-1">4角先頭圏 {flowPrediction.leaders.map((h:any)=>`${h.umaban}${h.name||""}`).join("・")||"未判定"}</span>
+        <div className="pred-readable mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2"><div className="font-black text-slate-900">🏇 展開予想図</div><span className="pred-ref">参考表示・印には未反映</span></div>
+          <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">
+            <span className="flow-chip">ペース {flowPrediction.paceLabel}（{flowPrediction.paceScore}）</span>
+            <span className="flow-chip">逃げ候補 {flowPrediction.escapeCount}頭</span>
+            <span className="flow-chip">逃・先 {flowPrediction.frontCount}頭</span>
+            <span className="flow-chip">前方勢 {flowPrediction.forwardCount}頭</span>
+            <span className="flow-chip">4角先頭圏 {flowPrediction.leaders.map((h:any)=>`${h.umaban}${h.name||""}`).join("・")||"未判定"}</span>
           </div>
-          <div className="mt-2 text-xs leading-relaxed text-slate-600">{flowPrediction.summary}</div>
+          <FlowDiagram flowPrediction={flowPrediction} flowFocusId={flowFocusId} setFlowFocusId={setFlowFocusId} />
+          <div className="pred-summary mt-3">{flowPrediction.summary}</div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <div className="rounded-lg bg-emerald-50 p-2"><div className="text-[10px] font-black text-emerald-800">展開利候補（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`pben-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-emerald-800">{h.umaban} {h.name}</span>)}</div></div>
-            <div className="rounded-lg bg-rose-50 p-2"><div className="text-[10px] font-black text-rose-800">展開不利懸念（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`prisk-${h.id}`} className="rounded bg-white px-2 py-1 text-[10px] font-bold text-rose-800">{h.umaban} {h.name}</span>)}</div></div>
+            <div className="flow-benefit"><div className="flow-benefit-head">展開利候補（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`pben-${h.id}`} className="flow-benefit-chip">{h.umaban} {h.name}</span>)}</div></div>
+            <div className="flow-risk"><div className="flow-risk-head">展開不利懸念（参考）</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`prisk-${h.id}`} className="flow-risk-chip">{h.umaban} {h.name}</span>)}</div></div>
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-slate-400">隊列図は「入力」タブ。ペース判定は2026-12-23に実通過順154Rで較正（S18%/M63%/H19%）。単騎逃げは馬券内54%（市場織り込み済み）、前方勢6頭以上の差追は14.9%、内枠1-2の差追は19.0%と低め。表示のみで印には未反映です。</p>
+          <p className="pred-note mt-2">ペース判定は2026-12-23に実通過順154Rで較正（S18%/M63%/H19%）。単騎逃げは馬券内54%（市場織り込み済み）、前方勢6頭以上の差追は14.9%、内枠1-2の差追は19.0%と低め。表示のみで印には未反映です。</p>
         </div>
         )}
         <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <VenueModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock} shobu={shobuAssessment}/>
-        <p className="mx-3 mt-3 text-[10px] leading-relaxed text-gray-500">展開予想図の隊列と全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
+        <p className="pred-note mx-3 mt-3">全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
       </>) : (
         <div className="performance-empty mx-3 mt-3">
           <span>🎯</span>
@@ -3965,49 +3994,30 @@ export default function NARPredictionTool() {
 
       {/* AI展開予想図 β */}
       {flowPrediction.stages.length > 0 && (
-        <div className="mx-3 mt-3 rounded-2xl border border-slate-700 bg-slate-950 p-3 shadow-sm">
+        <div className="pred-readable mx-3 mt-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="font-black text-white">🏇 AI展開予想図 <span className="rounded bg-violet-600 px-1.5 py-0.5 text-[9px] align-middle">β2</span></div>
-              <div className="mt-1 text-[10px] leading-relaxed text-slate-300">全要素を統合し、スタート→向正面→4角→ゴール前で進出/後退を時間変化させる最頻シナリオ</div>
+              <div className="font-black text-slate-900">🏇 AI展開予想図 <span className="flow-beta">β2</span></div>
+              <div className="pred-note mt-1">全要素を統合し、スタート→向正面→4角→ゴール前で進出/後退を時間変化させる最頻シナリオ</div>
             </div>
-            <div className="rounded-lg bg-slate-800 px-3 py-2 text-right"><div className="text-[9px] font-bold text-slate-400">ペース</div><div className={`text-xl font-black ${flowPrediction.paceLabel==="H"?"text-rose-400":flowPrediction.paceLabel==="S"?"text-sky-400":"text-amber-300"}`}>{flowPrediction.paceLabel}</div></div>
+            <div className="flow-pace"><div className="flow-pace-label">ペース</div><div className={`flow-pace-value pace-${flowPrediction.paceLabel}`}>{flowPrediction.paceLabel}</div></div>
           </div>
-
-          <div className="mt-3 space-y-3">
-            {flowPrediction.stages.map((stage:any)=><div key={stage.label} className="overflow-hidden rounded-xl border border-slate-700 bg-[#303030]">
-              <div className="flex items-center justify-between border-b border-slate-500 px-3 py-2">
-                <div className="text-sm font-black text-white">{stage.label}</div>
-                <div className="flex items-center gap-3"><span className="text-[10px] font-bold text-slate-300">信頼度 {stage.confidence}</span><span className="text-sm font-black text-white">進行方向 {stage.direction==="left"?"←":"→"}</span></div>
-              </div>
-              <div className="relative h-[230px] overflow-hidden bg-[#303030] sm:h-[250px]">
-                {[18,36,54,72,90].map((y)=><div key={`h-${y}`} className="absolute left-0 right-0 border-t border-slate-500/45" style={{top:`${y}%`}} />)}
-                {[10,20,30,40,50,60,70,80,90].map((x)=><div key={`v-${x}`} className="absolute bottom-0 top-0 border-l border-slate-500/25" style={{left:`${x}%`}} />)}
-                <div className="absolute left-2 top-2 rounded bg-black/35 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">内</div>
-                <div className="absolute bottom-2 left-2 rounded bg-black/35 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">外</div>
-                {stage.horses.map((h:any)=>{const wk=Number(h.flowWaku)||wakuOf(h.umaban); const wc=wk?WAKU_COLORS[wk]:{bg:"#fff",text:"#111",border:"#111"}; const active=String(flowFocusId)===String(h.id); return <button key={`${stage.label}-${h.id}`} onClick={()=>setFlowFocusId(active?"":String(h.id))} title={`${h.umaban} ${h.name}`} className={`absolute z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border-2 text-sm font-black shadow-lg transition-transform active:scale-110 ${active?"ring-2 ring-violet-300 ring-offset-2 ring-offset-slate-900":""}`} style={{left:`${h.flowX}%`,top:`${h.flowY}%`,backgroundColor:wc.bg,color:wc.text,borderColor:wc.border}}>{h.umaban}</button>})}
-              </div>
-            </div>)}
-          </div>
-
+          <FlowDiagram flowPrediction={flowPrediction} flowFocusId={flowFocusId} setFlowFocusId={setFlowFocusId} />
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl bg-slate-900 p-3 sm:col-span-2"><div className="text-[10px] font-black text-violet-300">AIの読み</div><div className="mt-1 text-xs font-bold leading-relaxed text-white">{flowPrediction.summary}</div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-violet-500" style={{width:`${flowPrediction.paceScore}%`}} /></div><div className="mt-1 flex justify-between text-[9px] font-bold text-slate-400"><span>S</span><span>M</span><span>H</span></div></div>
-            <div className="rounded-xl bg-slate-900 p-3"><div className="text-[10px] font-black text-emerald-300">展開利候補</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`ben-${h.id}`} className="rounded bg-emerald-950 px-2 py-1 text-[10px] font-bold text-emerald-200">{h.umaban} {h.name}</span>)}</div><div className="mt-2 text-[10px] font-black text-rose-300">展開不利懸念</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`risk-${h.id}`} className="rounded bg-rose-950 px-2 py-1 text-[10px] font-bold text-rose-200">{h.umaban} {h.name}</span>)}</div></div>
+            <div className="flow-read sm:col-span-2"><div className="flow-read-head">AIの読み</div><div className="pred-summary mt-1">{flowPrediction.summary}</div><div className="flow-pace-bar"><div style={{width:`${flowPrediction.paceScore}%`}} /></div><div className="flow-pace-scale"><span>S</span><span>M</span><span>H</span></div></div>
+            <div className="flow-read"><div className="flow-benefit-head">展開利候補</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.beneficiaries.map((h:any)=><span key={`ben-${h.id}`} className="flow-benefit-chip">{h.umaban} {h.name}</span>)}</div><div className="flow-risk-head mt-2">展開不利懸念</div><div className="mt-1 flex flex-wrap gap-1">{flowPrediction.risks.map((h:any)=><span key={`risk-${h.id}`} className="flow-risk-chip">{h.umaban} {h.name}</span>)}</div></div>
           </div>
-
-          {flowPrediction.focus && <div className="mt-2 rounded-xl border border-violet-700/60 bg-violet-950/40 p-3"><div className="flex items-center justify-between gap-2"><div className="text-xs font-black text-white">{flowPrediction.focus.umaban} {flowPrediction.focus.name}</div><div className="text-[10px] font-bold text-violet-200">位置予測信頼度 {flowPrediction.focus.flowConfidence}</div></div><div className="mt-1 flex flex-wrap gap-1">{(flowPrediction.focus.flowReasons||[]).map((r:string)=><span key={r} className="rounded bg-violet-900/70 px-2 py-1 text-[9px] font-bold text-violet-100">{r}</span>)}</div>{flowPrediction.focus.flowMovementText&&<div className="mt-2 rounded-lg bg-slate-900/80 px-2 py-1.5 text-[10px] font-black text-amber-200">予測変化：{flowPrediction.focus.flowMovementText}</div>}<div className="mt-2 text-[9px] leading-relaxed text-slate-300">馬番をもう一度タップすると閉じます。隊列は「最も起こりやすい1シナリオ」で、出遅れ・騎手判断・接触など当日の偶発要因は含みません。</div></div>}
-          {!flowPrediction.focus && <div className="mt-2 text-center text-[9px] text-slate-400">馬番をタップすると、その位置予測に使った主な根拠を表示します。</div>}
         </div>
       )}
 
       {/* 注目馬・波乱度・学習状況 */}
       {raceAnalytics.marked.length > 0 && (
         <div id="result-section" className="scroll-mt-28 mx-3 mt-3 grid gap-3 lg:grid-cols-3">
-          <div className="rounded-xl border border-indigo-200 bg-white p-3 shadow-sm lg:col-span-2">
+          <div className="pred-readable rounded-xl border border-indigo-200 bg-white p-3 shadow-sm lg:col-span-2">
             <div className="mb-2 flex items-center justify-between gap-2"><div><div className="font-black text-indigo-900">🎯 予想結果</div><div className="mt-0.5 text-[10px] text-gray-400">{ranked.some((h:any)=>h._formOnlyRanking)?'タイム指数がない開催のため、過去走フォーム点のみで順位・印を付けています（検証待ち・参考）':'順位は基礎点と近走指数の平均（ブレンド）で決定'}。13頭以上は8頭まで印を表示（保存済みレースは保存時の計算のまま{predictionDisplay.marklessLockFallback?'。ただしこのレースは保存時に印が付いていなかったため、現在の計算で表示しています':''}）</div></div><div className="shrink-0 text-[10px] font-bold text-indigo-500">印順</div></div>
             <div className="space-y-2 sm:hidden">
-              {raceAnalytics.marked.map((h)=><div key={`marked-card-${h.id}`} className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
-                <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="rounded-full bg-white px-2 py-0.5 text-xs font-black text-gray-700">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-gray-600"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}{normalizeTrackName(track)!=="大井"&&h.venueEvidence?.referenceRank!=null&&<span className={normalizeTrackName(track)==="盛岡"?"text-purple-700 font-bold":"text-blue-700"}>専用参考 {h.venueEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}</div></div></div>
+              {raceAnalytics.marked.map((h)=><div key={`marked-card-${h.id}`} className="pred-horse-row rounded-xl border p-3">
+                <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="pred-umaban rounded-full px-2 py-0.5 text-xs font-black">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="pred-meta mt-1 flex flex-wrap gap-x-3 gap-y-1"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}{normalizeTrackName(track)!=="大井"&&h.venueEvidence?.referenceRank!=null&&<span className={normalizeTrackName(track)==="盛岡"?"text-purple-700 font-bold":"text-blue-700"}>専用参考 {h.venueEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}</div></div></div>
               </div>)}
             </div>
             <div className="hidden overflow-x-auto sm:block">

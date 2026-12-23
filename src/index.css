@@ -207,3 +207,113 @@ body{background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased
 .nar-app:not(.night) .quiet-button,.nar-app:not(.night) .insight-link{border:1px solid #e2e8f0;background:#fff;box-shadow:none;border-radius:999px;color:#334155}
 .nar-app:not(.night) .race-shortcuts button{background:#fff;border:1px solid #e2e8f0;border-radius:999px;color:#475569}
 .nar-app:not(.night) button:focus-visible,.nar-app:not(.night) summary:focus-visible,.nar-app:not(.night) select:focus-visible,.nar-app:not(.night) input:focus-visible,.nar-app:not(.night) textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+
+/* ---------- 2026-12-24 readable prediction cards + 展開予想図 ----------
+   Display only. High-contrast text on white (day) / deep navy (night),
+   larger meta text, shared flow diagram on prediction page and input tab. */
+.pred-readable{background:#ffffff!important;color:#1e293b}
+.pred-horse-row{background:#f8fafc;border-color:#cbd5e1}
+.pred-umaban{background:#1e293b;color:#ffffff}
+.pred-meta{font-size:11.5px;line-height:1.55;font-weight:600;color:#334155}
+.pred-meta b{font-weight:900}
+.pred-note{font-size:11px;line-height:1.65;color:#475569}
+.pred-ref{font-size:11px;font-weight:800;color:#475569}
+.pred-summary{font-size:12.5px;line-height:1.7;font-weight:700;color:#1e293b}
+.pred-readable .text-gray-900,.pred-readable .text-slate-900{color:#0f172a!important}
+.pred-readable .text-gray-600,.pred-readable .text-slate-600,.pred-readable .text-gray-500{color:#334155!important}
+.pred-readable .text-gray-400,.pred-readable .text-slate-400{color:#475569!important}
+.pred-readable .text-indigo-900,.pred-readable .text-indigo-800{color:#312e81!important}
+.pred-readable .text-indigo-700,.pred-readable .text-indigo-500{color:#3730a3!important}
+.pred-readable .text-rose-900{color:#881337!important}
+.pred-readable .text-rose-700,.pred-readable .text-rose-600{color:#be123c!important}
+.pred-readable .text-emerald-700{color:#047857!important}
+.pred-readable .text-blue-700{color:#1d4ed8!important}
+.pred-readable .text-cyan-700{color:#0e7490!important}
+.pred-readable .text-orange-700{color:#c2410c!important}
+.pred-readable .text-purple-700{color:#7e22ce!important}
+.pred-readable .text-amber-900{color:#78350f!important}
+.pred-readable .text-amber-800{color:#92400e!important}
+.flow-chip{background:#e2e8f0;color:#1e293b;border-radius:999px;padding:4px 10px}
+.flow-beta{background:#6d28d9;color:#ffffff;border-radius:4px;padding:1px 6px;font-size:9px;vertical-align:middle}
+.flow-stage{overflow:hidden;border:1px solid #cbd5e1;border-radius:12px;background:#ffffff}
+.flow-stage-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;padding:8px 12px}
+.flow-stage-sub{font-size:11px;font-weight:800;color:#334155}
+.flow-track{position:relative;height:230px;overflow:hidden;background:#f8fafc}
+@media(min-width:640px){.flow-track{height:250px}}
+.flow-grid-h{position:absolute;left:0;right:0;border-top:1px solid #cbd5e1}
+.flow-grid-v{position:absolute;top:0;bottom:0;border-left:1px solid #e2e8f0}
+.flow-edge{position:absolute;border-radius:4px;background:#1e293b;color:#ffffff;padding:1px 6px;font-size:10px;font-weight:800}
+.flow-horse{position:absolute;z-index:10;display:flex;align-items:center;justify-content:center;width:38px;height:38px;transform:translate(-50%,-50%);border:2px solid;border-radius:8px;font-size:15px;font-weight:900;box-shadow:0 2px 6px rgba(15,23,42,.35);cursor:pointer}
+.flow-horse:active{transform:translate(-50%,-50%) scale(1.12)}
+.flow-horse.active{outline:3px solid #2563eb;outline-offset:2px}
+.flow-focus{margin-top:8px;border:1px solid #a5b4fc;background:#eef2ff;color:#1e1b4b;border-radius:12px;padding:12px}
+.flow-focus-sub{font-size:11px;font-weight:800;color:#3730a3}
+.flow-reason{background:#c7d2fe;color:#1e1b4b;border-radius:4px;padding:2px 8px;font-size:10.5px;font-weight:800}
+.flow-move{margin-top:8px;border-radius:8px;background:#fef3c7;color:#78350f;padding:6px 8px;font-size:11.5px;font-weight:900}
+.flow-note{margin-top:8px;font-size:11px;line-height:1.65;color:#3730a3}
+.flow-hint{margin-top:8px;text-align:center;font-size:11px;font-weight:700;color:#475569}
+.flow-benefit{border-radius:8px;background:#d1fae5;padding:8px}
+.flow-benefit-head{font-size:11px;font-weight:900;color:#065f46}
+.flow-benefit-chip{background:#ffffff;color:#065f46;border:1px solid #6ee7b7;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:800}
+.flow-risk{border-radius:8px;background:#ffe4e6;padding:8px}
+.flow-risk-head{font-size:11px;font-weight:900;color:#9f1239}
+.flow-risk-chip{background:#ffffff;color:#9f1239;border:1px solid #fda4af;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:800}
+.flow-read{border-radius:12px;background:#f1f5f9;padding:12px}
+.flow-read-head{font-size:11px;font-weight:900;color:#3730a3}
+.flow-pace{border-radius:8px;background:#e2e8f0;padding:6px 14px;text-align:right}
+.flow-pace-label{font-size:10px;font-weight:800;color:#334155}
+.flow-pace-value{font-size:22px;font-weight:900;line-height:1.2}
+.flow-pace-value.pace-H{color:#be123c}.flow-pace-value.pace-S{color:#0369a1}.flow-pace-value.pace-M{color:#b45309}
+.flow-pace-bar{margin-top:8px;height:8px;overflow:hidden;border-radius:999px;background:#cbd5e1}
+.flow-pace-bar>div{height:100%;border-radius:999px;background:#6d28d9}
+.flow-pace-scale{margin-top:4px;display:flex;justify-content:space-between;font-size:10px;font-weight:900;color:#334155}
+/* night: deep navy surfaces so pale accents actually contrast */
+.nar-app.night .pred-readable{background:#1d1735!important;color:#f8f7ff;border-color:#574a8f!important}
+.nar-app.night .pred-horse-row{background:#2a2347;border-color:#574a8f}
+.nar-app.night .pred-umaban{background:#ffffff;color:#111827}
+.nar-app.night .pred-meta{color:#e7e2ff}
+.nar-app.night .pred-note{color:#cfc4f5}
+.nar-app.night .pred-ref{color:#cfc4f5}
+.nar-app.night .pred-summary{color:#ffffff}
+.nar-app.night .pred-readable .text-gray-900,.nar-app.night .pred-readable .text-slate-900{color:#ffffff!important}
+.nar-app.night .pred-readable .text-gray-600,.nar-app.night .pred-readable .text-slate-600,.nar-app.night .pred-readable .text-gray-500{color:#e7e2ff!important}
+.nar-app.night .pred-readable .text-gray-400,.nar-app.night .pred-readable .text-slate-400{color:#cfc4f5!important}
+.nar-app.night .pred-readable .text-indigo-900,.nar-app.night .pred-readable .text-indigo-800{color:#ffffff!important}
+.nar-app.night .pred-readable .text-indigo-700,.nar-app.night .pred-readable .text-indigo-500{color:#c4b5fd!important}
+.nar-app.night .pred-readable .text-rose-900{color:#ffffff!important}
+.nar-app.night .pred-readable .text-rose-700,.nar-app.night .pred-readable .text-rose-600{color:#fda4af!important}
+.nar-app.night .pred-readable .text-emerald-700{color:#6ee7b7!important}
+.nar-app.night .pred-readable .text-blue-700{color:#93c5fd!important}
+.nar-app.night .pred-readable .text-cyan-700{color:#67e8f9!important}
+.nar-app.night .pred-readable .text-orange-700{color:#fdba74!important}
+.nar-app.night .pred-readable .text-purple-700{color:#d8b4fe!important}
+.nar-app.night .pred-readable .text-amber-900,.nar-app.night .pred-readable .text-amber-800{color:#fcd34d!important}
+.nar-app.night .flow-chip{background:#453a75;color:#ffffff}
+.nar-app.night .flow-stage{border-color:#574a8f;background:#241d3f}
+.nar-app.night .flow-stage-head{border-bottom-color:#574a8f;background:#2f2850;color:#ffffff}
+.nar-app.night .flow-stage-sub{color:#e7e2ff}
+.nar-app.night .flow-track{background:#1a1430}
+.nar-app.night .flow-grid-h{border-top-color:#453a75}
+.nar-app.night .flow-grid-v{border-left-color:#332a5c}
+.nar-app.night .flow-edge{background:#ffffff;color:#1d1735}
+.nar-app.night .flow-horse.active{outline-color:#93c5fd}
+.nar-app.night .flow-focus{border-color:#7c6cf0;background:#2a2347;color:#ffffff}
+.nar-app.night .flow-focus-sub{color:#c4b5fd}
+.nar-app.night .flow-reason{background:#453a75;color:#ffffff}
+.nar-app.night .flow-move{background:#453a1a;color:#fcd34d}
+.nar-app.night .flow-note{color:#cfc4f5}
+.nar-app.night .flow-hint{color:#cfc4f5}
+.nar-app.night .flow-benefit{background:#12352a}
+.nar-app.night .flow-benefit-head{color:#6ee7b7}
+.nar-app.night .flow-benefit-chip{background:#1d1735;color:#a7f3d0;border-color:#2e8b6e}
+.nar-app.night .flow-risk{background:#3d1a2b}
+.nar-app.night .flow-risk-head{color:#fda4af}
+.nar-app.night .flow-risk-chip{background:#1d1735;color:#fecdd3;border-color:#9f1239}
+.nar-app.night .flow-read{background:#2a2347}
+.nar-app.night .flow-read-head{color:#c4b5fd}
+.nar-app.night .flow-pace{background:#2f2850}
+.nar-app.night .flow-pace-label{color:#cfc4f5}
+.nar-app.night .flow-pace-value.pace-H{color:#fda4af}.nar-app.night .flow-pace-value.pace-S{color:#7dd3fc}.nar-app.night .flow-pace-value.pace-M{color:#fcd34d}
+.nar-app.night .flow-pace-bar{background:#453a75}
+.nar-app.night .flow-pace-bar>div{background:#a78bfa}
+.nar-app.night .flow-pace-scale{color:#cfc4f5}

@@ -172,3 +172,38 @@ body{background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased
 .nar-app.night .workspace-footer{border-top-color:#574a8f;color:#a79ad6}
 .nar-app.night .workspace-footer>span{color:#ffd97a}
 .nar-app.night .workspace-footer button{color:#c9bdf2}
+
+/* ---------- 2026-12-23 simple white-card layer (dashboard-aligned) ----------
+   Display only: white cards, whitespace, single blue accent, thin borders.
+   Logic, marks and saved-data format are unchanged. */
+.nar-app:not(.night){--ink:#1e293b;--muted:#64748b;--paper:#f4f7fb;--card:#ffffff;--line:#e2e8f0;--gold:#2563eb;--green:#2563eb;background-color:#f4f7fb;background-image:none}
+.nar-app:not(.night) h1,.nar-app:not(.night) h2,.nar-app:not(.night) h3,.nar-app:not(.night) summary,.nar-app:not(.night) .workspace-brand b,.nar-app:not(.night) .workspace-nav button,.nar-app:not(.night) .metric-card>strong,.nar-app:not(.night) .condition-main strong,.nar-app:not(.night) .eyebrow,.nar-app:not(.night) .pred-nav-label,.nar-app:not(.night) .pred-chip.race{font-family:"Hiragino Sans","Noto Sans JP",sans-serif;letter-spacing:0}
+.nar-app:not(.night) .workspace-header{background:rgba(255,255,255,.97);border-bottom:1px solid #e2e8f0;padding:14px 28px}
+.nar-app:not(.night) .brand-emblem{border:1px solid #e2e8f0;background:#eff6ff;border-radius:12px;box-shadow:none}
+.nar-app:not(.night) .workspace-brand small{color:#94a3b8}
+.nar-app:not(.night) .header-personal{color:#94a3b8}
+.nar-app:not(.night) .theme-toggle{border:1px solid #e2e8f0;background:#fff;color:#334155;box-shadow:none;border-radius:999px}
+.nar-app:not(.night) .workspace-nav{background:rgba(255,255,255,.97);border-top:1px solid #e2e8f0}
+.nar-app:not(.night) .workspace-nav button{color:#94a3b8}
+.nar-app:not(.night) .workspace-nav button[aria-current=page]{color:#fff;background:#2563eb;border:1px solid #2563eb;border-radius:999px;box-shadow:none}
+.nar-app:not(.night) .race-workspace .bg-white{background-color:#fff}
+.nar-app:not(.night) .race-workspace .shadow-sm,.nar-app:not(.night) .race-workspace .shadow{box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.nar-app:not(.night) .race-workspace>.rounded-2xl,.nar-app:not(.night) .race-workspace>.rounded-xl,.nar-app:not(.night) .race-workspace>section,.nar-app:not(.night) .race-workspace>details{border-radius:16px}
+.nar-app:not(.night) .race-workspace>section,.nar-app:not(.night) .race-workspace>details{border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.nar-app:not(.night) .race-workspace [class~="bg-white"][class~="border"]{border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(15,23,42,.06);border-radius:16px}
+.nar-app:not(.night) .race-workspace button[class*="bg-"]{border:1px solid #e2e8f0;box-shadow:none}
+.nar-app:not(.night) .race-workspace button[class*="bg-"]:active{transform:none;box-shadow:none}
+.nar-app:not(.night) .race-workspace .bg-emerald-600,.nar-app:not(.night) .race-workspace .bg-indigo-700,.nar-app:not(.night) .race-workspace .bg-blue-700,.nar-app:not(.night) .race-workspace .bg-violet-700{background-color:#2563eb}
+.nar-app:not(.night) .race-workspace input[class~="border"],.nar-app:not(.night) .race-workspace select[class~="border"],.nar-app:not(.night) .race-workspace textarea[class~="border"]{border-width:1px;border-color:#cbd5e1;border-radius:10px}
+.nar-app:not(.night) .pred-nav{border:1px solid #e2e8f0;border-radius:16px;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.nar-app:not(.night) .pred-nav-label{color:#2563eb}
+.nar-app:not(.night) .pred-chip{border:1px solid #e2e8f0;background:#f8fafc;color:#475569;box-shadow:none;border-radius:999px}
+.nar-app:not(.night) .pred-chip[aria-current="true"]{background:#2563eb;color:#fff;border-color:#2563eb}
+.nar-app:not(.night) .pred-chip.race{background:#fff}
+.nar-app:not(.night) .pred-chip.race[aria-current="true"]{background:#2563eb;color:#fff}
+.nar-app:not(.night) .metric-card,.nar-app:not(.night) .condition-card,.nar-app:not(.night) .performance-filters,.nar-app:not(.night) .performance-method{border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 1px 3px rgba(15,23,42,.06);background:#fff}
+.nar-app:not(.night) .metric-card:nth-child(1),.nar-app:not(.night) .metric-card:nth-child(2),.nar-app:not(.night) .metric-card:nth-child(3),.nar-app:not(.night) .metric-card:nth-child(4){background:#fff}
+.nar-app:not(.night) .metric-card>strong{color:#1e293b}
+.nar-app:not(.night) .quiet-button,.nar-app:not(.night) .insight-link{border:1px solid #e2e8f0;background:#fff;box-shadow:none;border-radius:999px;color:#334155}
+.nar-app:not(.night) .race-shortcuts button{background:#fff;border:1px solid #e2e8f0;border-radius:999px;color:#475569}
+.nar-app:not(.night) button:focus-visible,.nar-app:not(.night) summary:focus-visible,.nar-app:not(.night) select:focus-visible,.nar-app:not(.night) input:focus-visible,.nar-app:not(.night) textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px}

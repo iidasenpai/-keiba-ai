@@ -3198,27 +3198,39 @@ export default function NARPredictionTool() {
   const raceAnalytics = useMemo(() => {
     const scored = ranked.filter((h) => h._finalScore !== null).sort((a,b)=>b._finalScore-a._finalScore);
     if (!scored.length) return { chaos: 0, label: "未判定", reasons: [], marked: [], bets: [] };
-    const top = scored[0];
-    const second = scored[1];
-    const third = scored[2];
-    let chaos = 28;
+    // 波乱度v2（2026-12-23較正）: formal154Rで検証。旧式は「堅い」が一度も出ず
+    // 分布が35〜87に圧縮されていた。新式は朝1人気オッズ（市場の割れ）を主入力に、
+    // モデル上位5の団子度と1人気のモデル順位を加える。表示のみ・印不変。
+    // 較正実績: 堅い25R=1人気圏外12%・勝ち馬平均人気2.2 / やや堅い49R=29%・3.0 /
+    // 中波乱44R=55%・4.2 / 波乱33R=45%・4.6（圏内人気和は単調増加）。
+    const modelScored = ranked.filter((h:any)=>h._modelScore!==null&&h._modelScore!==undefined)
+      .slice().sort((a:any,b:any)=>b._modelScore-a._modelScore);
+    const oddsList = ranked.map((h:any)=>num(h.odds)).filter((v:any)=>v!==null&&v>0).sort((a:number,b:number)=>a-b);
+    let chaos = 15;
     const reasons: string[] = [];
-    const gap12 = top && second ? top._finalScore - second._finalScore : 8;
-    const gap15 = top && scored[4] ? top._finalScore - scored[4]._finalScore : 15;
-    if (gap12 < 1.5) { chaos += 16; reasons.push("上位2頭が拮抗"); }
-    else if (gap12 < 3) { chaos += 9; reasons.push("本命と対抗の差が小さい"); }
-    if (gap15 < 7) { chaos += 14; reasons.push("上位勢の指数差が小さい"); }
-    const favorite = scored.find((h)=>num(h.ninki)===1);
-    if (!favorite || favorite._rank >= 4) { chaos += 15; reasons.push("1番人気の信頼度が低め"); }
+    if (oddsList.length >= 3) {
+      const favOdds = oddsList[0];
+      if (favOdds >= 4) { chaos += 35; reasons.push(`1番人気が${favOdds}倍と市場が割れている`); }
+      else if (favOdds >= 3) { chaos += 25; reasons.push(`1番人気${favOdds}倍で信頼度は中程度`); }
+      else if (favOdds >= 2.2) { chaos += 15; reasons.push(`1番人気${favOdds}倍`); }
+      else if (favOdds >= 1.7) { chaos += 5; reasons.push(`1番人気${favOdds}倍で堅め`); }
+      else reasons.push(`1番人気${favOdds}倍の圧倒的人気`);
+    } else {
+      chaos += 20; reasons.push("オッズ未取得のため暫定判定");
+    }
+    if (modelScored.length >= 5) {
+      const gap15 = modelScored[0]._modelScore - modelScored[4]._modelScore;
+      if (gap15 < 7) { chaos += 15; reasons.push("モデル上位5頭が団子状態"); }
+      else if (gap15 < 12) { chaos += 8; reasons.push("モデル上位の差が小さい"); }
+    }
+    const favorite = modelScored.find((h:any)=>num(h.ninki)===1);
+    if (!favorite || modelScored.indexOf(favorite) >= 3) { chaos += 15; reasons.push("1番人気のモデル評価が低め"); }
+    else if (modelScored.indexOf(favorite) >= 1) { chaos += 7; reasons.push("1番人気とモデル1位が不一致"); }
     const valueHorses = scored.filter((h)=>num(h.ninki)!==null && num(h.ninki)>=6 && h._rank<=6);
-    if (valueHorses.length >= 2) { chaos += 14; reasons.push("人気薄の高評価馬が複数"); }
-    else if (valueHorses.length === 1) { chaos += 7; reasons.push("人気薄の高評価馬あり"); }
-    const missing = ranked.filter((h)=>h._finalScore===null).length;
-    if (missing >= 2) { chaos += 8; reasons.push("指数欠損馬が多い"); }
-    if (paceType === "H") { chaos += 6; reasons.push("ハイペース予測"); }
+    if (valueHorses.length >= 2) reasons.push("人気薄の高評価馬（穴候補）が複数");
+    else if (valueHorses.length === 1) reasons.push("人気薄の高評価馬（穴候補）あり");
     chaos = Math.round(clamp(chaos, 5, 95));
-    const label = chaos >= 80 ? "大波乱" : chaos >= 65 ? "波乱" : chaos >= 45 ? "中波乱" : chaos >= 25 ? "やや堅い" : "堅い";
-
+    const label = chaos >= 55 ? "波乱" : chaos >= 40 ? "中波乱" : chaos >= 25 ? "やや堅い" : "堅い";
     const enhanced = ranked.map((h) => {
       const popularity = num(h.ninki);
       const valueGap = popularity !== null && h._rank !== null ? popularity - h._rank : 0;
@@ -3754,12 +3766,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-18・起動高速化2</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-23・波乱度較正＋白カード</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-18・起動高速化2</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-23・波乱度較正＋白カード</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(

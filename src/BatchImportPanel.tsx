@@ -1,15 +1,22 @@
 import {sourceDetailIssues} from './evidenceReview';
 import {useState,useMemo} from 'react';
-import {planDraftUpdate,savedForDraft} from './predictionUpdates';
+import {planDraftUpdate} from './predictionUpdates';
+import {eventKey} from './modelSafety';
 import {prepareBatch} from './sourceImport';
 import {shobuFromLock} from './shobuRace';
-export default function BatchImportPanel({inbox,onImport,onOpen,onRun,ready,summary,records}:{inbox:any,onImport:(raw:any)=>void,onOpen:(draft:any)=>void,onRun:(drafts:any[],options?:any)=>void,ready:boolean,summary:any,records:any[]}){
+export default function BatchImportPanel({inbox,onImport,onOpen,onRun,ready,summary,records,running}:{inbox:any,onImport:(raw:any)=>void,onOpen:(draft:any)=>void,onRun:(drafts:any[],options?:any)=>void,ready:boolean,summary:any,records:any[],running?:boolean}){
  const labels={race:'出馬表',form:'詳細',standard:'標準指数',recent:'近5走',training:'調教',comment:'厩舎コメント'};
  const [error,setError]=useState(''),[reading,setReading]=useState(false),[allowIncomplete,setAllowIncomplete]=useState(false),[allowIncompleteDetails,setAllowIncompleteDetails]=useState(false);
  const [open,setOpen]=useState(false);
  const batch=useMemo(()=>{try{return inbox?prepareBatch(inbox):null;}catch{return null;}},[inbox]);
- const plans=useMemo(()=>open&&batch?new Map(batch.drafts.map(d=>[d.key,planDraftUpdate(records,d)])):new Map(),[records,batch,open]);
- const plan=(d:any)=>plans.get(d.key) as any;
+ // 保存安定化(2026-12-25): 一括保存中は保存状態の再計算を止める。
+ // 従来は1レース保存ごとに47件分の全件走査＋指紋計算が走り、
+ // iPhone Safariのメモリ圧迫・タブ落ちの一因になっていた。
+ const plans=useMemo(()=>open&&batch&&!running?new Map(batch.drafts.map(d=>[d.key,planDraftUpdate(records,d)])):new Map(),[records,batch,open,running]);
+ const plan=(d:any)=>(plans.get(d.key) as any)||{canUpdate:false,reason:''};
+ const savedMap=useMemo(()=>{const m=new Map<string,any[]>();for(const r of records){const k=eventKey(r);if(k){const a=m.get(k);if(a)a.push(r);else m.set(k,[r]);}}return m;},[records]);
+ const savedFor=(d:any)=>savedMap.get(eventKey(d.meta)||'')||[];
+ const detailMap=useMemo(()=>batch?new Map(batch.drafts.map(d=>[d.key,sourceDetailIssues(d)])):new Map(),[batch]);
  const read=async(e:any)=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;setReading(true);setError('');try{
   if(f.size>32000000)throw Error('32MB以内のファイルを選んでください');
   const raw=JSON.parse(await f.text());prepareBatch(raw);setAllowIncomplete(false);setAllowIncompleteDetails(false);onImport(raw);
@@ -31,7 +38,7 @@ export default function BatchImportPanel({inbox,onImport,onOpen,onRun,ready,summ
    <button disabled={!ready||!batch.drafts.length} onClick={()=>onRun(batch.drafts,{allowIncomplete,allowIncompleteDetails})} className="my-2 rounded-lg bg-sky-700 px-4 py-2 font-bold text-white disabled:opacity-40">全レースを予想して保存</button>
    <button disabled={!ready||!batch.drafts.some(d=>plan(d).canUpdate)} onClick={()=>onRun(batch.drafts.filter(d=>planDraftUpdate(records,d).canUpdate),{updateExisting:true,allowIncomplete,allowIncompleteDetails})} className="my-2 ml-2 rounded-lg bg-amber-700 px-4 py-2 font-bold text-white disabled:opacity-40">保存済み予想を更新</button>
    <p className="mb-2 text-gray-600">更新対象 {batch.drafts.filter(d=>plan(d).canUpdate).length}件。入力し直すだけでは保存予想は変わりません。更新すると変更前の固定予想を履歴に残し、同じレースを1件として保存します。</p>
-   <div className="max-h-80 overflow-auto">{batch.drafts.map(d=><div key={d.key} className="flex items-center justify-between gap-2 border-t py-2"><div><strong>{d.meta.track}{d.meta.raceNo}R</strong> {d.meta.startTime||'時刻未取得'} {d.sources.race.roster.length}頭{sourceDetailIssues(d).length>0&&<span className="block font-bold text-red-800">詳細不足：{sourceDetailIssues(d).length}頭。通過順等が取得されていません。</span>}{d.absent.length>0&&<span className="block text-amber-800">未取得：{d.absent.map(k=>labels[k]).join('・')}</span>}{savedForDraft(records,d).length>0&&<span className={plan(d).canUpdate?'block font-bold text-red-700':'block text-gray-600'}>保存状態：{plan(d).reason}</span>}{d.errors.length>0&&<span className="block text-amber-800">取得時の注意：{d.errors.join(' / ')}</span>}{d.market?.issues?.length>0&&<span className="block font-bold text-amber-800">オッズ注意：{d.market.issues.join(' / ')}</span>}{d.gomaAxis?<span className="block text-gray-600">ごま軸：{d.gomaAxis}番（勝負レース判定用・表示のみ）{(()=>{const s=savedForDraft(records,d).find(r=>r.predictionLock);const a=s?shobuFromLock(s.predictionLock):null;return a?.status==='shobu'?<span className="ml-1 rounded bg-orange-100 px-1.5 py-0.5 font-black text-orange-900">🔥勝負レース</span>:null;})()}</span>:null}</div><button disabled={!ready} onClick={()=>onOpen(d)} className="shrink-0 rounded border px-2 py-2">開いて予想</button></div>)}</div>
+   <div className="max-h-80 overflow-auto">{batch.drafts.map(d=><div key={d.key} className="flex items-center justify-between gap-2 border-t py-2"><div><strong>{d.meta.track}{d.meta.raceNo}R</strong> {d.meta.startTime||'時刻未取得'} {d.sources.race.roster.length}頭{(detailMap.get(d.key)?.length||0)>0&&<span className="block font-bold text-red-800">詳細不足：{detailMap.get(d.key).length}頭。通過順等が取得されていません。</span>}{d.absent.length>0&&<span className="block text-amber-800">未取得：{d.absent.map(k=>labels[k]).join('・')}</span>}{!running&&savedFor(d).length>0&&<span className={plan(d).canUpdate?'block font-bold text-red-700':'block text-gray-600'}>保存状態：{plan(d).reason}</span>}{d.errors.length>0&&<span className="block text-amber-800">取得時の注意：{d.errors.join(' / ')}</span>}{d.market?.issues?.length>0&&<span className="block font-bold text-amber-800">オッズ注意：{d.market.issues.join(' / ')}</span>}{d.gomaAxis?<span className="block text-gray-600">ごま軸：{d.gomaAxis}番（勝負レース判定用・表示のみ）{(()=>{const s=savedFor(d).find(r=>r.predictionLock);const a=s?shobuFromLock(s.predictionLock):null;return a?.status==='shobu'?<span className="ml-1 rounded bg-orange-100 px-1.5 py-0.5 font-black text-orange-900">🔥勝負レース</span>:null;})()}</span>:null}</div><button disabled={!ready} onClick={()=>onOpen(d)} className="shrink-0 rounded border px-2 py-2">開いて予想</button></div>)}</div>
    {batch.errors.map(e=><p key={e.key} className="mt-1 text-red-700">{e.track}{e.raceNo}R：{e.message}</p>)}
   </>}
   {summary&&<div role="status" className="mt-3 border-t pt-2"><strong>今回の処理：保存{summary.results.filter(r=>r.ok).length}件 / 処理{summary.results.length}件{summary.cancelled?'（中止）':''}</strong><p>未処理{summary.total-summary.results.length}件</p>{summary.results.map((r,i)=><p key={i} className={r.ok?'text-green-800':'text-amber-800'}>{r.label}：{r.ok?'予測を固定して保存':r.error}</p>)}</div>}

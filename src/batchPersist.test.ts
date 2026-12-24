@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { BATCH_FLUSH_EVERY, advanceBatchFlush, batchArchiveWriteCount } from './batchPersist';
 
 describe('一括読み込みの分割保存（2026-12-11 案1）', () => {
-  it('47レースでは全件アーカイブ書き込みが47回から6回になる', () => {
-    expect(batchArchiveWriteCount(47)).toBe(6);
-    expect(batchArchiveWriteCount(12)).toBe(2);
-    expect(batchArchiveWriteCount(8)).toBe(1);
+  it('47レースでは全件アーカイブ書き込みが47回から3回になる', () => {
+    expect(batchArchiveWriteCount(47)).toBe(3);
+    expect(batchArchiveWriteCount(17)).toBe(2);
+    expect(batchArchiveWriteCount(16)).toBe(1);
+    expect(batchArchiveWriteCount(12)).toBe(1);
     expect(batchArchiveWriteCount(1)).toBe(1);
     expect(batchArchiveWriteCount(0)).toBe(0);
   });

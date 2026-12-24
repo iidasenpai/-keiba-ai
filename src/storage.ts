@@ -44,7 +44,10 @@ export const storage = {
       await new Promise<void>((resolve,reject) => {
         const tx = db.transaction(STORE_NAME,'readwrite'), store = tx.objectStore(STORE_NAME);
         let conflict: Error|null = null;
-        const timer = setTimeout(()=> { conflict=new Error('保存が時間切れになりました。入力を保持しています。再試行してください'); tx.abort(); },20000);
+        // 保存安定化(2026-12-25): 全件アーカイブは数十MB級で、iPhoneでは
+        // 書き込みに20秒を超えることがある。時間切れで中止→再試行の
+        // 全件再圧縮ループを避けるため60秒まで待つ。
+        const timer = setTimeout(()=> { conflict=new Error('保存が時間切れになりました。入力を保持しています。再試行してください'); tx.abort(); },60000);
         const write = () => {
           try { Object.entries(values).forEach(([key,value]) => store.put(value,key)); }
           catch(e) { conflict = e instanceof Error ? e : new Error('保存失敗'); tx.abort(); }

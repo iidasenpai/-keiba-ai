@@ -3493,8 +3493,12 @@ export default function NARPredictionTool() {
       snapshot.status = 'pending';
       const next = [snapshot,...live.current.savedRaces.filter((r:any)=>r.id!==id)];
       await persist(next, {}, { deferWrite: !!options?.deferPersist });
-      setSavedRaces(next); setActiveSavedRaceId(id); setResultEntryMode(false);
-      flash(replacing?'新しい入力で再予想を保存しました。変更前の固定予想は履歴に残っています':'事前予測を固定して保存しました');
+      // 保存安定化(2026-12-25): 一括保存中は保存レース一覧の再描画・
+      // 全件走査をレースごとに走らせない。live側はpersistで更新済みで、
+      // 一覧表示は分割保存時と終了時にまとめて同期する（印・保存内容は不変）。
+      if(!options?.deferPersist)setSavedRaces(next);
+      setActiveSavedRaceId(id); setResultEntryMode(false);
+      if(!options?.deferPersist)flash(replacing?'新しい入力で再予想を保存しました。変更前の固定予想は履歴に残っています':'事前予測を固定して保存しました');
       return {ok:true,id};
     } catch(e) { const error=e instanceof Error ? e.message : '保存に失敗しました';flash(error);return {ok:false,error}; }
     finally { committing.current = false; }
@@ -3719,7 +3723,7 @@ export default function NARPredictionTool() {
     const texts={race:sources.race.text,standard:sources.standard?.text||'',recent:sources.recent?.text||'',form:sources.form?.text||'',pace:sources.race.paceText||'',training:sources.training?.text||'',comment:sources.comment?.text||''};
     // Keep provider text and collection timestamps with the imported draft.
     setScanText(texts);setHorses(next);setScanOpen(true);
-    flash(`${next.length}頭を照合して入力しました。未取得項目は空欄です`);
+    if(!batchRunning.current)flash(`${next.length}頭を照合して入力しました。未取得項目は空欄です`);
   };
 
   const applyBatchResults = async (batch) => {
@@ -3769,6 +3773,7 @@ export default function NARPredictionTool() {
         if(!flushed.ok)finalResults=[...results,{ok:false,label:'保存',error:`計算済みレースの保存に失敗しました（画面上には保持されています。自動保存が再試行します）: ${flushed.error}`}];
       }
       batchRunning.current=false;
+      setSavedRaces(live.current.savedRaces);
       setBatchSummary({total:task.drafts.length,results:finalResults,cancelled});
       setBatchTask(null);
     };
@@ -3796,18 +3801,22 @@ export default function NARPredictionTool() {
       if(step.flush&&!isLast&&!batchCancel.current&&deferredPersist.current){
         const flushed=await flushDeferredPersist();
         if(!flushed.ok){await finish([...results,{ok:false,label:'保存',error:`途中の保存に失敗したため中止しました（計算済み分は画面上に保持され、自動保存が再試行します）: ${flushed.error}`}],true);return;}
+        setSavedRaces(live.current.savedRaces);
       }
+      // 保存安定化(2026-12-25): レースごとにブラウザへ息継ぎを入れ、
+      // 進捗表示の描画とメモリ回収の機会を作る（計算結果は不変）。
+      await new Promise(resolve=>setTimeout(resolve,30));
       if(batchCancel.current || isLast)await finish(results,batchCancel.current);
       else setBatchTask({...task,index:task.index+1,phase:'load',results,sinceFlush:step.state.sinceFlush});
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-24・展開予想図と文字色</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・保存安定化</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-24・展開予想図と文字色</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・保存安定化</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3922,7 +3931,7 @@ export default function NARPredictionTool() {
 
       <DeferredDetails open={uncertaintyOpen} onOpenChange={setUncertaintyOpen} className="mx-3 mt-3 rounded-xl border bg-white p-3 text-xs" summary={<span className="font-bold">入力の根拠・不確実性を確認</span>}>{()=>(<><p className="mt-2">馬体重・増減は採点対象外。自動学習は同版・発走前固定済みの結果のみ。旧記録は保持し、係数は新しい版で1.0から検証します。</p><p className="mt-1">クラス：{raceClass||'未確認'}／新しい版の学習対象：{learningRaces.length}R。品質点は入力の充足で、的中確率ではありません。</p>{horses.filter(h=>!nonStarter(h)).map(h=><div key={h.id} className="border-t mt-2 pt-2"><strong>{h.umaban} {h.name}</strong><p>{uncertainty(h,{raceDate,scheduledStart,distance,surface,raceClass}).join('／')||'追加の不足表示なし（好走保証ではありません）'}</p></div>)}</>)}</DeferredDetails>
       <div id="import-section" className="section-marker"><span className="eyebrow">IMPORT & REVIEW</span><h2>データの読み込み</h2></div>
-      <BatchImportPanel records={savedRaces} inbox={batchInbox} onImport={data=>{setBatchInbox(data);setBatchSummary(null);}} onOpen={applySourceDraft} onRun={startBatchPrediction} ready={loaded&&storageReady&&!batchTask} summary={batchSummary} />
+      <BatchImportPanel records={savedRaces} inbox={batchInbox} onImport={data=>{setBatchInbox(data);setBatchSummary(null);}} onOpen={applySourceDraft} onRun={startBatchPrediction} ready={loaded&&storageReady&&!batchTask} summary={batchSummary} running={!!batchTask} />
       <ModelComparisonPanel records={savedRaces} />
       <WeightLabPanel records={savedRaces} current={weights} onApply={(w:any)=>setWeights(w)} />
       <ResultImportPanel records={savedRaces} onApply={applyBatchResults} ready={loaded&&storageReady&&!batchTask} />

@@ -207,7 +207,13 @@ export function ledgerSummary(records:any[]) {
   const stake=settled.reduce((a,b)=>a+Number(b.stake),0),payout=settled.reduce((a,b)=>a+Number(b.settlements[b.settlements.length-1].payout),0);
   return {purchased:purchased.length,pending:purchased.length-settled.length,settled:settled.length,stake,payout,roi:stake?payout/stake:null,unverified:purchased.filter(b=>!b.beforeStart).length};
 }
-function base64(bytes:Uint8Array){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);}
+function base64(bytes:Uint8Array){
+  // 保存安定化(2026-12-25): 数十MB級の文字列を += で継ぎ足すと
+  // 中間コピーが積み上がるため、部品を集めて1回で結合する（出力は同一）。
+  const parts:string[]=[];
+  for(let i=0;i<bytes.length;i+=8192)parts.push(String.fromCharCode(...bytes.subarray(i,i+8192)));
+  return btoa(parts.join(''));
+}
 export async function encodeArchive(records:any[]) {
   if(typeof CompressionStream==='undefined')return JSON.stringify(records);
   // Serialize one record per pull; never retain the entire uncompressed JSON.

@@ -334,7 +334,13 @@ export default function NARPredictionTool() {
   const [archiveState, setArchiveState] = useState<'loading'|'ready'|'error'>('loading');
   const live = useRef<any>({});
   const currentState = { engineVersion:12, batchInbox, raceDate, startTime, sourceName, sourceRaceId, gomaAxis, marketOn, revisionOf, raceName, raceNo, track, surface, distance, going, raceClass, paceType, learningOn, learned, historyCount, learningHistory, horses, weights, agariBonus, oddsOn, decayScale, oddsStrength, scanText };
-  live.current = { state: currentState, savedRaces };
+  // 続き保存修正(2026-12-25): 一括保存中は savedRaces state を更新しない
+  // （保存安定化）ため、描画のたびにここで live を古い state へ戻すと、
+  // 遅延保存中の計算済みレースが live から消え、次のレース保存で
+  // 上書きされてしまう（続き保存しても名古屋等が出ない原因）。
+  // 遅延保存中、または live の方が件数が多い間は live 側を正とする
+  // （保存レースは削除できないため件数は単調に増える）。
+  live.current = { state: currentState, savedRaces: (deferredPersist.current || (Array.isArray(live.current.savedRaces) && live.current.savedRaces.length > savedRaces.length)) && Array.isArray(live.current.savedRaces) ? live.current.savedRaces : savedRaces };
   // 軽量化: 保存レースは更新時に新しいオブジェクトへ差し替わるため、レース単位の
   // 整合性判定・表示用変換はWeakMapで再利用する（結果は従来と同一）。
   const validHistoryCache = useRef(new WeakMap<any,any>());
@@ -400,6 +406,13 @@ export default function NARPredictionTool() {
         for (const r of writes) journaled.current.set(r.id, r);
       }
       return;
+    }
+    // 続き保存修正(2026-12-25): ジャーナルに書いたレースが書き込み対象に
+    // 入っていない場合でも、アーカイブへ必ず含めてからジャーナルを消す。
+    // （live の巻き戻り等で対象から漏れても、計算済みレースを失わない）
+    if (journaled.current.size || pendingJournal.current.length) {
+      const merged = mergeJournalRecords(nextRaces, [...journaled.current.values(), ...pendingJournal.current]);
+      if (merged.restored > 0) nextRaces = merged.records;
     }
     const revision = storageRevision.current;
     const snapshot = { schemaVersion: 3, revision: revision+1, updatedAt: new Date().toISOString(), state, archiveKey:'nar-saved-races' };
@@ -3903,12 +3916,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・保存再開対応</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・続き保存修正</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・保存再開対応</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・続き保存修正</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(

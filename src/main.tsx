@@ -13,6 +13,7 @@ declare global {
       set: (key: string, value: string) => Promise<void>;
       setMany: (values: Record<string,string>, expectedRevision?: number) => Promise<void>;
       getMany: (keys: string[]) => Promise<Record<string,string|null>>;
+      deleteMany: (keys: string[]) => Promise<void>;
     };
     Tesseract?: any;
   }

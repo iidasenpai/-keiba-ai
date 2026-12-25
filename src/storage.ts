@@ -38,6 +38,21 @@ export const storage = {
   },
   async get(key: string): Promise<{value: string|null}> { return { value:(await storage.getMany([key]))[key] }; },
   set(key: string,value: string): Promise<void> { return storage.setMany({[key]:value}); },
+  // 一括保存ジャーナルの後片付け用（2026-12-25）。指定キーだけを消す。
+  deleteMany(keys: string[]): Promise<void> {
+    if (!keys.length) return Promise.resolve();
+    return serialize(async () => {
+      const db = await openDb();
+      await new Promise<void>((resolve,reject) => {
+        const tx = db.transaction(STORE_NAME,'readwrite'), store = tx.objectStore(STORE_NAME);
+        const timer = setTimeout(()=> { tx.abort(); },60000);
+        try { keys.forEach((key) => store.delete(key)); }
+        catch(e) { clearTimeout(timer); db.close(); reject(e instanceof Error ? e : new Error('削除失敗')); return; }
+        tx.oncomplete = () => { clearTimeout(timer); db.close(); resolve(); };
+        tx.onerror = tx.onabort = () => { clearTimeout(timer); db.close(); reject(tx.error || new Error('削除失敗')); };
+      });
+    });
+  },
   setMany(values: Record<string,string>, expectedRevision?: number): Promise<void> {
     return serialize(async () => {
       const db = await openDb();

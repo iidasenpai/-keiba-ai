@@ -34,6 +34,8 @@ import {indexFields,prepareBatch} from './sourceImport';
 import {snapshotFromHorses,mergeMarketSnapshots,keepExistingMarketOnHorses,marketSourceEntry} from './marketSnapshot';
 import { clone, resultIssues, predictionView, sameField, orderedPrediction, chronological, makeLock, applyResult, mergeImport, abSummary, displayPrediction } from "./raceIntegrity";
 import { advanceBatchFlush } from './batchPersist';
+import { JOURNAL_INDEX_KEY, journalKey, parseJournalIndex, planJournalWrites, mergeJournalRecords } from './batchJournal';
+import { packArchiveRecord, unpackArchiveRecord } from './archivePacking';
 import { assessShobu, normalizeGomaAxis, shobuFromLock } from './shobuRace';
 
 // ---- 地方競馬 8枠カラー ----
@@ -243,6 +245,12 @@ export default function NARPredictionTool() {
   // deferredPersist: メモリ上は保存済みだが、まだストレージへ書いていないレースがあるか。
   const batchRunning=useRef(false);
   const deferredPersist=useRef(false);
+  // 保存再開対応(2026-12-25): 一括保存の途中経過ジャーナル。
+  // journalIds=ジャーナルに書いてあるレースID、journaled=書いた時点の
+  // オブジェクト、pendingJournal=書き込み失敗分の再試行待ち。
+  const journalIds=useRef<string[]>([]);
+  const journaled=useRef(new Map<string,any>());
+  const pendingJournal=useRef<any[]>([]);
   const [raceName, setRaceName] = useState("");
   const [raceNo, setRaceNo] = useState("1");
   const [track, setTrack] = useState("大井");
@@ -364,8 +372,33 @@ export default function NARPredictionTool() {
       // 一括読み込みの途中：メモリ上の保存だけ進め、全件アーカイブの
       // 圧縮・書き込みは数レースごと／終了時の flushDeferredPersist にまとめる。
       // 計算に使う savedRaces の中身は従来と同一で、印には影響しない。
+      // 保存再開対応(2026-12-25): ただし計算済みレースは1件ずつ
+      // ジャーナルへ小さく書き留める。途中でタブが落ちても、再起動時に
+      // 復元できる（全件書き込み成功時にジャーナルは消す）。
+      const planned = planJournalWrites(live.current.savedRaces || [], nextRaces, journaled.current);
+      const byId = new Map<string,any>();
+      for (const r of [...pendingJournal.current, ...planned]) byId.set(r.id, r);
+      const writes = [...byId.values()];
       live.current = { state, savedRaces: nextRaces };
       deferredPersist.current = true;
+      if (writes.length) {
+        const ids = [...journalIds.current];
+        const values: any = {};
+        for (const r of writes) {
+          values[journalKey(r.id)] = JSON.stringify(packArchiveRecord(r));
+          if (!ids.includes(r.id)) ids.push(r.id);
+        }
+        values[JOURNAL_INDEX_KEY] = JSON.stringify(ids);
+        try {
+          await window.storage.setMany(values);
+        } catch (e) {
+          pendingJournal.current = writes;
+          throw e;
+        }
+        journalIds.current = ids;
+        pendingJournal.current = [];
+        for (const r of writes) journaled.current.set(r.id, r);
+      }
       return;
     }
     const revision = storageRevision.current;
@@ -379,6 +412,18 @@ export default function NARPredictionTool() {
     storageRevision.current = revision+1;
     live.current = { state, savedRaces: nextRaces };
     deferredPersist.current = false;
+    // 全件書き込みが成功したら途中経過ジャーナルは不要。消去に失敗しても
+    // 次回の全件書き込みで再試行する（復元時は updatedAt の新しい方を
+    // 残すため、古いジャーナルで上書きされることはない）。
+    if (journalIds.current.length || pendingJournal.current.length) {
+      const ids = journalIds.current;
+      pendingJournal.current = [];
+      journaled.current.clear();
+      try {
+        await window.storage.deleteMany([...ids.map((id) => journalKey(id)), JOURNAL_INDEX_KEY]);
+        journalIds.current = [];
+      } catch { /* 次回の全件書き込みで消去を再試行する */ }
+    }
   };
 
   // 遅延させた保存を実際にストレージへ書く。未保存が無ければ何もしない。
@@ -443,6 +488,7 @@ export default function NARPredictionTool() {
         const saved = archive?.schemaVersion===1 ? { value: JSON.stringify(archive.savedRaces) } : { value:(await window.storage.getMany(['nar-saved-races']))['nar-saved-races'] };
         if (archive?.schemaVersion>=2 && !saved.value) throw new Error('保存レースが見つかりません。既存データを保護するため読込を中止しました');
         if (cancelled) return;
+        let baseRecords: any[] = [];
         if (saved && saved.value) {
           const items = await decodeArchive(saved.value);
           if (cancelled) return;
@@ -462,6 +508,7 @@ export default function NARPredictionTool() {
               if(view&&r.learnedApplied)learnedCount++;
             }
             setHistoryCount(learnedCount);
+            baseRecords = normalized;
             setSavedRaces(normalized);
             if((restoredState?.engineVersion||0)<12){const replay=replayLearning(normalized);setLearned(replay.learned);setLearningHistory(prev=>[...prev,{at:new Date().toISOString(),kind:'v12-replay',count:replay.count,values:replay.learned}]);}
           }
@@ -476,6 +523,7 @@ export default function NARPredictionTool() {
               const backup = await res.json();
               if (backup?.type === "nar-ai-full-backup" && Array.isArray(backup.savedRaces) && backup.savedRaces.length) {
                 const normalized = backup.savedRaces;
+                baseRecords = normalized;
                 setSavedRaces(normalized);
 
               }
@@ -484,6 +532,35 @@ export default function NARPredictionTool() {
             // The app remains usable even if the bundled migration backup is unavailable.
           }
         }
+        // 保存再開対応(2026-12-25): 一括保存の途中で落ちていた場合、
+        // ジャーナルに残った計算済みレースを復元する。復元分は自動保存の
+        // 全件書き込みでアーカイブへ入り、ジャーナルは消える。
+        try {
+          const indexText = (await window.storage.getMany([JOURNAL_INDEX_KEY]))[JOURNAL_INDEX_KEY];
+          const ids = parseJournalIndex(indexText);
+          if (ids.length) {
+            journalIds.current = ids;
+            const values = await window.storage.getMany(ids.map((id) => journalKey(id)));
+            const journalRecords: any[] = [];
+            for (const id of ids) {
+              const text = values[journalKey(id)];
+              if (!text) continue;
+              try {
+                const parsed = JSON.parse(text);
+                journalRecords.push(parsed?.format === 'nar-shared-record-v1' ? unpackArchiveRecord(parsed) : parsed);
+              } catch { /* 壊れた1件は捨て、他は復元する */ }
+            }
+            if (!cancelled && journalRecords.length) {
+              const merged = mergeJournalRecords(baseRecords, journalRecords);
+              if (merged.restored > 0) {
+                baseRecords = merged.records;
+                setSavedRaces(merged.records);
+                deferredPersist.current = true;
+                setStatus(`前回保存途中のレース${merged.restored}件を復元しました`);
+              }
+            }
+          }
+        } catch { /* ジャーナル読込失敗時はアーカイブのみで起動する */ }
         storageReadyRef.current = true;
         setStorageReady(true);
         setArchiveState('ready');
@@ -3541,6 +3618,7 @@ export default function NARPredictionTool() {
 
   // 予想タブ内の階層ナビ（会場→レース番号）。保存データから組み立てる表示専用の索引で、
   // 実際の選択は loadSavedRace に委ねるため、入力タブ側のレース選択と常に一致する。
+  const batchDraftsCache = useRef<{inbox:any,drafts:any[]}|null>(null);
   const predNav = useMemo(() => {
     const raceNoOf = (r:any):number|null => {
       const direct = Number(r.raceNo);
@@ -3561,8 +3639,22 @@ export default function NARPredictionTool() {
       if (!races.has(n)) races.set(n, r); // savedRaces は新しい順なので、同一キーは最新を優先
     });
     const tracks = NAR_TRACKS.filter((t)=>byTrack.has(t));
-    return { anchor, tracks, byTrack };
-  }, [savedRaces, raceDate]);
+    // 保存再開対応(2026-12-25): 取込済みファイルのうち未保存のレースを
+    // 数える。会場タブに名古屋等が出ないとき、それが「未保存」だと
+    // 分かるように案内を出すため（表示専用）。
+    let missing: {track:string,raceNo:number}[] = [];
+    if (batchInbox && anchor) {
+      if (batchDraftsCache.current?.inbox !== batchInbox) {
+        try { batchDraftsCache.current = { inbox: batchInbox, drafts: prepareBatch(batchInbox).drafts }; }
+        catch { batchDraftsCache.current = { inbox: batchInbox, drafts: [] }; }
+      }
+      const savedKeys = new Set(dated.filter((r:any)=>r.raceDate===anchor).map((r:any)=>eventKey(r)));
+      missing = batchDraftsCache.current.drafts
+        .filter((d:any)=>d.meta.raceDate===anchor && !savedKeys.has(eventKey(d.meta)))
+        .map((d:any)=>({ track: d.meta.track, raceNo: Number(d.meta.raceNo) }));
+    }
+    return { anchor, tracks, byTrack, missing };
+  }, [savedRaces, raceDate, batchInbox]);
   const predNavCurrent = predNav.anchor && predNav.anchor===raceDate ? normalizeTrackName(track) : "";
   const predNavTrack = predNavCurrent && predNav.tracks.includes(predNavCurrent) ? predNavCurrent : (predNav.tracks[0] || "");
   const predNavRaces: [number, any][] = predNavTrack ? [...(predNav.byTrack.get(predNavTrack)?.entries() || [])].sort((a,b)=>a[0]-b[0]) : [];
@@ -3811,12 +3903,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・保存安定化</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・保存再開対応</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・保存安定化</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・保存再開対応</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3825,6 +3917,7 @@ export default function NARPredictionTool() {
       {predNav.tracks.length>0&&(
       <div className="pred-nav mx-3 mt-3">
         <div className="pred-nav-head"><span className="pred-nav-label">会場・レースを選ぶ</span><span className="pred-nav-date">{predNav.anchor}{predNav.anchor!==raceDate&&' の保存データから表示'}</span></div>
+        {predNav.missing.length>0&&<p role="alert" style={{margin:'0 0 8px',padding:'8px 10px',borderRadius:10,background:'#fff3cd',color:'#664d03',fontSize:12,fontWeight:700}}>取込済みで未保存のレースが{predNav.missing.length}件あります（{[...new Set(predNav.missing.map((m)=>m.track))].map((t)=>`${t}${predNav.missing.filter((m)=>m.track===t).length}R`).join('・')}）。会場・レースタブには保存済みだけが出ます。「データ読込」から続きを保存してください。</p>}
         <div className="pred-nav-row" role="tablist" aria-label="会場">
           {predNav.tracks.map((t)=><button key={t} type="button" role="tab" className="pred-chip" aria-current={t===predNavCurrent?'true':undefined} onClick={()=>goPredVenue(t)}>{t}</button>)}
         </div>

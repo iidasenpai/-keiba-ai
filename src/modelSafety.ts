@@ -1,18 +1,22 @@
 import {packArchiveRecord} from './archivePacking';
 import {commentScore} from './assessments';
 // v12: pure scoring, evidence and archive helpers. Historical records are never migrated in place.
-export const MODEL_VERSION = 'nar-safe-v13.0';
-export const MODEL_BUILD = 'v13.0-accuracy-20261223';
+export const MODEL_VERSION = 'nar-safe-v13.1';
+export const MODEL_BUILD = 'v13.1-accuracy-20261229';
 // 学習（replayLearning）に使える保存予想の版。既定は現行版のみ。
 // 採点の変更が学習済みの補正値を無効にしないと判断した更新では、旧版をここへ追加して学習を引き継ぐ。
 // （MODEL_VERSION/MODEL_BUILD を上げても、追加しない限り従来どおり学習は初期値から再開）
 // v12.8: 本予想の順位付けを「近走+基礎点ブレンド」へ変更したが、学習する補正値そのものの計算方法は
 // 変えていないため、v12.7 の学習は引き継ぐ。
+// v13.1: 精度修正（弱気語から「この一追いで良化」除外、調教↗+1.5、近走指数3位内+2、
+// 6-7位×逃げ+3（人気境界と合計+3頭打ち）、大井1200/1600専用モデルv2で市場混合・
+// 調教・コメント・精度補正を適用、オッズ未完備保存の確認ガード）。2026-12-29承認。
+// 学習補正値の計算方法は不変のため旧版学習を引き継ぐ。
 // v13.0: 精度複合3点（弱気語-6/追込×短直線-4/6-7位×朝人気5以内+3）を追加。学習補正値の計算方法は不変のため旧版学習を引き継ぐ。
 // v12.9: 本予想を市場確率混合+フォーム混合+近走α0.85+救済+調教/コメントへ変更したが、
 // 学習する補正値そのものの計算方法は変えていないため、v12.7・v12.8 の学習は引き継ぐ。
-export const LEARNING_COMPATIBLE_VERSIONS: string[] = ['nar-safe-v12.7', 'nar-safe-v12.8', 'nar-safe-v12.9'];
-export const LEARNING_COMPATIBLE_BUILDS: string[] = ['v12.7-sha256-ff139cfde9ed19d579a2e6058bf2b8da36a03829cbbf19522b287ff07e1d02ee', 'v12.8-blend-20261207', 'v12.9-main-ranking-20261210'];
+export const LEARNING_COMPATIBLE_VERSIONS: string[] = ['nar-safe-v12.7', 'nar-safe-v12.8', 'nar-safe-v12.9', 'nar-safe-v13.0'];
+export const LEARNING_COMPATIBLE_BUILDS: string[] = ['v12.7-sha256-ff139cfde9ed19d579a2e6058bf2b8da36a03829cbbf19522b287ff07e1d02ee', 'v12.8-blend-20261207', 'v12.9-main-ranking-20261210', 'v13.0-accuracy-20261223', 'oi-specialist-v1-sha256-aa276553a2352e09ae6b320a06d32dd2c7665716d9d375c09516a9b46f346fc0'];
 export const learningCompatible = (lock: any, currentBuild: string): boolean =>
   !!lock && (lock.modelVersion === MODEL_VERSION || LEARNING_COMPATIBLE_VERSIONS.includes(lock.modelVersion))
   && (lock.build === currentBuild || LEARNING_COMPATIBLE_BUILDS.includes(lock.build));

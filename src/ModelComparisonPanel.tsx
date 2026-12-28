@@ -21,7 +21,7 @@ function ComparisonContent({records}:{records:any[]}){
  const data=fixedComparison(records,date,undefined,options),balanced=fixedComparison(records.filter(r=>r.predictionLock?.models?.Balanced?.version==='balanced-v12.6'),date,['current','Balanced'],options);
  const candidate=fixedComparison(records.filter(r=>r.predictionLock?.models?.Simple85?.version==='simple85-v12.7'),date,['current','Simple85','Simple85Core'],options);
  const training=fixedComparison(records.filter(r=>r.predictionLock?.models?.Training?.version==='structured-training-v1'),date,['current','Training'],options);
- const oi=fixedComparison(records.filter(r=>r.track==='大井'&&r.predictionLock?.models?.OiModel?.version==='oi-specialist-v1'),date,['current','OiBaseline'],options);
+ const oi=fixedComparison(records.filter(r=>r.track==='大井'&&['oi-specialist-v1','oi-specialist-v2'].includes(r.predictionLock?.models?.OiModel?.version)),date,['current','OiBaseline'],options);
  const venue=fixedComparison(records.filter(r=>r.predictionLock?.models?.VenueCandidate?.version==='venue-candidate-v1'),date,['current','VenueCandidate'],options);
  const nagoya=fixedComparison(records.filter(r=>r.predictionLock?.models?.NagoyaHeadRecent?.version==='nagoya-head-recent-v1'),date,['current','NagoyaHeadRecent'],options);
  const sonoda=fixedComparison(records.filter(r=>r.predictionLock?.models?.SonodaAux?.version==='sonoda-evidence-aux-v1'),date,['current','SonodaAux'],options);

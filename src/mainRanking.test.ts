@@ -134,3 +134,51 @@ describe('精度複合3点 v13.0', () => {
     expect(six?._accuracyAdjDetail.swap).toBe(3);
   });
 });
+
+describe('精度修正 v13.1', () => {
+  const sonoda = { track: '園田', distance: '1230', surface: 'ダート', raceDate: '2026-12-29' };
+  it('弱気語「この一追いで良化」は減点しない、他4語は-6維持', () => {
+    const rows = calculateMainRanking([
+      horse(1, { _base: 60, _recentIndex: 60, trainingNote: 'この一追いで良化 ↗\n中間' }),
+      horse(2, { _base: 58, _recentIndex: 58, trainingNote: '力強さに欠け →' }),
+    ], sonoda);
+    expect(rows.find(h => h.umaban === '1')?._accuracyAdjDetail.weak).toBe(0);
+    expect(rows.find(h => h.umaban === '2')?._accuracyAdjDetail.weak).toBe(-6);
+  });
+  it('調教↗で+1.5、→では加点なし', () => {
+    const rows = calculateMainRanking([
+      horse(1, { _base: 60, _recentIndex: 60, trainingNote: '順調 ↗' }),
+      horse(2, { _base: 58, _recentIndex: 58, trainingNote: '順調 →' }),
+      horse(3, { _base: 56, _recentIndex: 56, trainingNote: '順調 ↘' }),
+    ], sonoda);
+    expect(rows.find(h => h.umaban === '1')?._accuracyAdjDetail.arrow).toBe(1.5);
+    expect(rows.find(h => h.umaban === '2')?._accuracyAdjDetail.arrow).toBe(0);
+    expect(rows.find(h => h.umaban === '3')?._accuracyAdjDetail.arrow).toBe(0);
+  });
+  it('近走指数3位以内に+2、4位以下はなし', () => {
+    const rows = calculateMainRanking([70, 68, 66, 64].map((v, i) => horse(i + 1, { _base: v, _recentIndex: v })), sonoda);
+    expect(rows.find(h => h.umaban === '3')?._accuracyAdjDetail.recentTop3).toBe(2);
+    expect(rows.find(h => h.umaban === '4')?._accuracyAdjDetail.recentTop3).toBe(0);
+    expect(rows.find(h => h.umaban === '4')?._accuracyAdjDetail.recentRank).toBe(4);
+  });
+  it('補正前6-7位×逃げで+3、人気境界と重なっても合計+3頭打ち', () => {
+    const mk = (n: number, score: number, odds: string, over: any = {}) => horse(n, { _base: score, _recentIndex: score, odds, ...over });
+    const rows = calculateMainRanking([
+      mk(1, 70, '2.0'), mk(2, 68, '3.0'), mk(3, 66, '4.0'), mk(4, 64, '5.0'),
+      mk(5, 62, '6.0'), mk(6, 60, '2.5', { runningStyle: '逃' }), mk(7, 58, '30.0', { runningStyle: '逃' }), mk(8, 40, '50.0'),
+    ], sonoda);
+    const six = rows.find(h => h.umaban === '6');
+    expect(six?._accuracyAdjDetail.swap).toBe(3);
+    expect(six?._accuracyAdjDetail.escape).toBe(3);
+    expect(six?._accuracyAdjDetail.boundaryBonus).toBe(3);
+    const seven = rows.find(h => h.umaban === '7');
+    expect(seven?._accuracyAdjDetail.swap).toBe(0);
+    expect(seven?._accuracyAdjDetail.escape).toBe(3);
+    expect(seven?._accuracyAdjDetail.boundaryBonus).toBe(3);
+  });
+  it('逃げでも補正前5位以内なら境界加点なし', () => {
+    const rows = calculateMainRanking([70, 68, 66, 64, 62, 60].map((v, i) =>
+      horse(i + 1, { _base: v, _recentIndex: v, runningStyle: i === 0 ? '逃' : '差' })), sonoda);
+    expect(rows.find(h => h.umaban === '1')?._accuracyAdjDetail.escape).toBe(0);
+  });
+});

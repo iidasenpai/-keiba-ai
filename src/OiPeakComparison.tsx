@@ -6,7 +6,7 @@ import {OI_PEAK_VERSION} from './oiPeakCandidate';
 export default function OiPeakComparison({records,date,options}:{records:any[];date:string;options:any}){
  const [distance,setDistance]=useState(''),[size,setSize]=useState('');
  const report=useMemo(()=>{
-  const scoped=records.filter(r=>r.track==='大井'&&[1200,1600].includes(Number(r.distance))&&r.predictionLock?.models?.OiModel?.version==='oi-specialist-v1'&&(!date||r.raceDate===date)&&(!distance||Number(r.distance)===Number(distance))&&(!size||(size==='13+'?(r.predictionLock.horses||[]).filter((h:any)=>!nonStarter(h)).length>=13:(r.predictionLock.horses||[]).filter((h:any)=>!nonStarter(h)).length<=12)));
+  const scoped=records.filter(r=>r.track==='大井'&&[1200,1600].includes(Number(r.distance))&&['oi-specialist-v1','oi-specialist-v2'].includes(r.predictionLock?.models?.OiModel?.version)&&(!date||r.raceDate===date)&&(!distance||Number(r.distance)===Number(distance))&&(!size||(size==='13+'?(r.predictionLock.horses||[]).filter((h:any)=>!nonStarter(h)).length>=13:(r.predictionLock.horses||[]).filter((h:any)=>!nonStarter(h)).length<=12)));
   return pairedReport(scoped,'OiPeak3',OI_PEAK_VERSION,{track:options.track||undefined,distance:options.distance||undefined,build:options.build,excludeOiSpecialist:false});
  },[records,date,options.track,options.distance,options.build,distance,size]);
  const pct=(x:number)=>report.n?x.toFixed(1)+'%':'未集計';

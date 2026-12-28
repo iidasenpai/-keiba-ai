@@ -3895,6 +3895,7 @@ export default function NARPredictionTool() {
       let result;
       if(sourceDetailIssues(draft).length&&!task.options?.allowIncompleteDetails)result={ok:false,error:'過去走詳細の取得不足です。補完するか、詳細不足を確認して暫定保存を選んでください'};
       else if(missingSupplemental(draft).length&&!task.options?.allowIncomplete)result={ok:false,error:'調教・厩舎コメントが未取得です。補完版を読み込むか、未取得を承知して保存を選んでください'};
+      else if((!draft.market||draft.market.status!=='complete')&&!task.options?.allowIncompleteMarket)result={ok:false,error:'オッズ未完備です。市場混合なしで固定されることを確認して保存を選ぶか、オッズ完備版を読み込んでください'};
       else if(!draft.meta.startTime)result={ok:false,error:'発走時刻が未取得のため、一括保存しませんでした'};
       else if(sourceRaceId!==draft.sourceRaceId || raceDate!==draft.meta.raceDate || track!==draft.meta.track || raceNo!==draft.meta.raceNo || horses.length!==draft.sources.race.roster.length)result={ok:false,error:'入力の反映を確認できず保存しませんでした'};
       else result=await saveRaceForLater({updateDraft:task.options?.updateExisting&&savedForDraft(live.current.savedRaces,draft).length?draft:null,fingerprint:sourceFingerprint(draft),deferPersist:true}) || {ok:false,error:'保存処理中または保存領域が未準備です。再試行してください'};
@@ -3916,12 +3917,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-25・続き保存修正</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-29・精度修正v13.1</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-25・続き保存修正</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-29・精度修正v13.1</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -4343,7 +4344,7 @@ export default function NARPredictionTool() {
 
       <div className="mx-3 mt-2 text-xs text-gray-400 leading-relaxed">
         <div>※未取得項目は未知として扱います。馬体重・増減は採点対象外です。</div>
-        {track==='大井'&&[1200,1600].includes(Number(distance))?'大井専用：近走指数で本命候補を選び、13頭以上では相手候補の点数に近走中央値を15%混ぜます。':'本予想の順位は、基礎点と近走指数の平均（ブレンド）で決めます。展開・騎手・調教・コメント等の補助評価は本予想の順位には使わず、比較候補と内訳表示に残します。13頭以上では印を8頭まで広げます（点数は増えます）。'}
+        {track==='大井'&&[1200,1600].includes(Number(distance))?'大井専用v2：近走指数中心の専用点（13頭以上は近走中央値を15%混合）に調教・コメントと市場50:50混合、精度補正を重ねます。オッズ未完備では市場混合なし。':'本予想の順位は、基礎点と近走指数の平均（ブレンド）に市場50:50混合と精度補正を重ねて決めます。13頭以上では印を8頭まで広げます（点数は増えます）。'}
         「未」は未知です。最高指数で適性を埋めず、使える実測指数だけで配分します。解析後は「レースを保存」、レース終了後は「保存済みレース」から結果を入力します。
 
       <details open={analysisOpen} onToggle={e=>setAnalysisOpen(e.currentTarget.open)} className="mx-3 mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -4351,7 +4352,7 @@ export default function NARPredictionTool() {
         {analysisOpen && <div className="border-t border-slate-100 pb-3">
       {/* タイム指数ウェイト設定 */}
       <div className="bg-white mx-3 mt-3 rounded-lg shadow-sm border border-gray-200 p-3">
-        <div className="text-xs font-bold text-gray-500 mb-2">基本指数ウェイト（自動学習対象外 / 合計 {wSum}）</div>{track==='大井'&&[1200,1600].includes(Number(distance))&&<p className="mb-2 text-xs text-blue-900">このレースは大井専用配分です。以下のウェイトは専用計算には使いません。</p>}
+        <div className="text-xs font-bold text-gray-500 mb-2">基本指数ウェイト（自動学習対象外 / 合計 {wSum}）</div>{track==='大井'&&[1200,1600].includes(Number(distance))&&<p className="mb-2 text-xs text-blue-900">このレースは大井専用配分です。以下のウェイトは専用計算には使いません（市場混合・調教・コメント・精度補正は使います）。</p>}
         {[
           ["best", "全体最高"],
           ["avg5", "5走平均"],

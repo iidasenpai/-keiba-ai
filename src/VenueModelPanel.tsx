@@ -17,7 +17,7 @@ export default function VenueModelPanel({horses,meta,locked}:{horses:any[],meta:
  <strong>会場専用モデル（{c.track}）: {c.statusLabel}</strong>
  <p className="mt-2">{c.note}</p>
  {isOi
-  ?<p className="mt-2">大井は基盤の最初の実装として、既存の大井専用モデル（oi-specialist-v1）が担当します。馬ごとの評価材料は上の大井パネルをご覧ください。</p>
+  ?<p className="mt-2">大井は基盤の最初の実装として、既存の大井専用モデル（oi-specialist-v2）が担当します。馬ごとの評価材料は上の大井パネルをご覧ください。</p>
   :locked&&!applied
    ?<p className="mt-2">この保存予想には会場専用モデルの併記を後付けしません。</p>
    :<p className="mt-2">このレースの本予想は通常計算（近走+基礎点ブレンド）です。{c.track}専用モデル（共通テンプレート: 近走指数中心・補正/学習/市場なし）の順位は各馬に「専用参考」として併記しますが、本予想は置き換えません。会場専用パラメータは検証が通るまで無効（デフォルト）です。{staged?'盛岡は検証で唯一プラスの兆しがあったため、段階導入中として併記を目立たせています。':''}</p>}

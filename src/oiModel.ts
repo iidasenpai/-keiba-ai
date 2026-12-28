@@ -1,7 +1,9 @@
 import {finite,nonStarter,fieldProbabilities} from './modelSafety';
-export const OI_MODEL_VERSION='oi-specialist-v1';
-export const OI_MODEL_BUILD='oi-specialist-v1-sha256-aa276553a2352e09ae6b320a06d32dd2c7665716d9d375c09516a9b46f346fc0';
-export const oiMode=(distance:any)=>[1200,1600].includes(Number(distance))?'大井専用・近走中心':Number(distance)===1400?'1400m・従来計算を継続':'専用検証不足・従来計算を継続';
+import {accuracyAdjustments,MARKET_TEMPERATURE,MARKET_WEIGHT} from './mainRanking';
+import {cappedOddsValue} from './marketSnapshot';
+export const OI_MODEL_VERSION='oi-specialist-v2';
+export const OI_MODEL_BUILD='oi-specialist-v2-accuracy-20261229';
+export const oiMode=(distance:any)=>[1200,1600].includes(Number(distance))?'大井専用・近走中心＋市場混合':Number(distance)===1400?'1400m・従来計算を継続':'専用検証不足・従来計算を継続';
 const median=(xs:number[])=>{const s=[...xs].sort((a,b)=>a-b);return s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2;};
 const OI_MARKS=['◎','○','▲','△','△','☆','☆','☆'];
 // 専用方式（近走指数のみ）で採点・順位付けした行を返す。1200/1600mの本採用と、
@@ -37,7 +39,43 @@ export function oiModel(horses:any[],meta:any){
   const reference=new Map(specialistRows(horses,meta).map(h=>[String(h.id),h]));
   return horses.map(h=>{const ref=reference.get(String(h.id));return {...h,oiModelVersion:OI_MODEL_VERSION,oiEvidence:{mode:oiMode(d),recent:finite(h._recentIndex),base:finite(h._base),weights:h._coreWeights||{},usableCount:h._recentMeta?.usableCount??null,referenceRank:ref?ref._rank:null,referenceScore:ref?ref._winScore:null,risks:['この距離の専用配分は未採用・従来計算を使用','専用方式の順位は参考として併記']}};});
  }
- const rows=specialistRows(horses,meta),refs=fieldProbabilities(rows);
- const markLimit=horses.filter(h=>!nonStarter(h)).length>=13?8:6;
- return rows.map(h=>{const rank=h._rank,ref=refs.get(String(h.id||h.umaban));return {...h,_autoMark:rank&&rank<=markLimit?OI_MARKS[rank-1]:'',_finalScore:rank&&rank<=2?h._winScore:h._placeScore,predictedScore:rank&&rank<=2?h._winScore:h._placeScore,_rankWinRate:null,_rankPlaceRate:null,_winRate:ref?.win??0,_placeRate:ref?.place??0,_probabilityLabel:'未校正のモデル参考率'};});
+ // v2（2026-12-29承認）: 専用点（近走指数、13頭以上は近走中央値を15%混合した
+ // 相手点）に、通常レースと同じ調教・コメント換算と市場50:50幾何混合
+ // （温度16）、精度補正（mainRanking.accuracyAdjustments）を重ねる。
+ // 旧v1は近走指数のみで市場・調教・コメントを一切使わず、大井の弱さの
+ // 有力候補だった。オッズが全出走馬分そろわないレースでは市場混合せず
+ // モデル順位にフォールバック（通常レースと同じ）。指数なし馬は従来どおり
+ // 点を作らない（未知ラベル維持）。specialistRows 自体は参考順位・会場
+ // テンプレート用に不変。
+ const clamp=(x:number,l:number,u:number)=>Math.max(l,Math.min(u,x));
+ const rows=specialistRows(horses,meta);
+ const active=rows.filter(h=>!nonStarter(h));
+ const oddsOf=(h:any)=>cappedOddsValue(h?.odds);
+ const marketReady=active.length>=2&&active.every(h=>oddsOf(h)!==null);
+ const medianLogOdds=marketReady?active.map(h=>Math.log(oddsOf(h)!)).sort((a,b)=>a-b)[Math.floor(active.length/2)]:0;
+ const modeled=rows.map(h=>{
+  if(h._placeScore===null||h._placeScore===undefined)return {...h,_modelScore:null,_blendScore:null,_marketMixed:false};
+  const training=finite(h._trainingScore),comment=finite(h._commentScore);
+  const trainingAdj=training===null?0:clamp((training-70)/7,-2.8,3.2);
+  const commentAdj=comment===null?0:clamp((comment-55)/10,-2.2,2.8);
+  const model=h._placeScore+trainingAdj+commentAdj;
+  const odds=oddsOf(h);
+  const blend=marketReady&&odds!==null?model-(MARKET_TEMPERATURE*MARKET_WEIGHT/(1-MARKET_WEIGHT))*(Math.log(odds)-medianLogOdds):model;
+  return {...h,_modelScore:model,_blendScore:blend,_marketMixed:marketReady,_trainingAdj:trainingAdj,_commentAdj:commentAdj,
+   _contextAdj:trainingAdj+commentAdj,_contextComponents:{...h._contextComponents,trainingAdj,commentAdj}};
+ });
+ const accuracy=accuracyAdjustments(modeled,meta,marketReady);
+ const adjusted=modeled.map(h=>{
+  if(h._blendScore===null)return {...h,_accuracyAdj:0,_accuracyAdjDetail:null,_selectionScore:null,_winScore:null,_placeScore:null,_finalScore:null,predictedScore:null,_rank:null,_autoMark:''};
+  const {adj,detail}=accuracy.get(String(h.id))||{adj:0,detail:null};
+  const final=h._blendScore+adj;
+  return {...h,_accuracyAdj:adj,_accuracyAdjDetail:detail,_himoAdj:0,_selectionScore:final,_winScore:final,_placeScore:final,_finalScore:final,predictedScore:final,
+   oiEvidence:{...h.oiEvidence,marketMixed:marketReady,trainingAdj:h._trainingAdj,commentAdj:h._commentAdj,accuracyAdj:adj}};
+ });
+ const sorted=adjusted.filter(h=>h._finalScore!==null).slice().sort((a,b)=>b._finalScore-a._finalScore||Number(a.umaban)-Number(b.umaban));
+ const rankMap=new Map(sorted.map((h,i)=>[String(h.id),i+1]));
+ const refs=fieldProbabilities(adjusted);
+ const markLimit=active.length>=13?8:6;
+ return adjusted.map(h=>{const rank=rankMap.get(String(h.id))??null,ref=refs.get(String(h.id||h.umaban));
+  return {...h,_rank:rank,_preHimoRank:rank,_autoMark:rank&&rank<=markLimit?OI_MARKS[rank-1]:'',_rankWinRate:null,_rankPlaceRate:null,_winRate:ref?.win??0,_placeRate:ref?.place??0,_probabilityLabel:'未校正のモデル参考率'};});
 }

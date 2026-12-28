@@ -1,11 +1,18 @@
 import { finite, nonStarter, fieldProbabilities } from './modelSafety';
 import { cappedOddsValue } from './marketSnapshot';
 
-// 本予想の主計算（v13.0）: v12.9に精度複合3点（2026-12-23検証・ユーザー承認）を追加。
-//  6. 調教弱気語5語の減点-6（n=55 勝1・圏3・回収4.0%）。
+// 本予想の主計算（v13.1）: v13.0に精度修正（2026-12-29ユーザー承認「候補全部まとめて修正して」）。
+//  6. 調教弱気語の減点-6。対象は4語（「この一追いで良化」は影194Rで逆方向
+//     A/E1.34・他4語は勝0のため2026-12-29に除外）。
 //  7. 追込×直線240m以下の減点-4（A/E0.46）。
 //  8. 補正前6-7位×朝人気5位以内の加点+3（圏31.5%・回収105%）。
-// 複合で捕捉71.4→73.6%（formal154R、同一データ係数選択の過学習分を含む）。
+//  9. 調教↗加点+1.5（影194R A/E1.23 n=60。調教点自体にも矢印分が入るため保守的に小さく）。
+// 10. 近走指数レース内3位以内に+2（Claude集計A/E1.32/1.45。近走はコアα0.85で既に
+//     重いため小幅に留める）。
+// 11. 補正前6-7位×逃げ脚質に+3（影194R モデル6位以下×逃げA/E1.51 n=90）。
+//     8の人気境界+3と重なる場合は二重適用せず、境界加点は合計+3で頭打ち。
+// 複合3点（6〜8）で捕捉71.4→73.6%（formal154R、同一データ係数選択の過学習分を含む）。
+// 9〜11は発見と評価が同じ影194Rのため、効果は前向き記録で監視する。
 // 旧主計算（v12.9）: 2026-12-07〜12-10 正式157Rの前半/後半検証
 // （app-improvement-investigation-2026-12-10）で両半とも改善した5項目を統合。
 //  1. 市場確率混合: モデル確率（温度16）と市場確率を50:50で幾何混合。
@@ -16,14 +23,19 @@ import { cappedOddsValue } from './marketSnapshot';
 //  5. 調教・コメント小幅復活: 旧補正スタックの換算をコア点へ加点。
 // 保存済み予想は書き換えない。今後の計算にだけ効く。
 
-export const MAIN_RANKING_VERSION = 'main-ranking-v13.0';
+export const MAIN_RANKING_VERSION = 'main-ranking-v13.1';
 export const RECENT_ALPHA = 0.85;
 export const MARKET_TEMPERATURE = 16;
 export const MARKET_WEIGHT = 0.5;
 
 
-// 精度複合3点（v13.0）の材料。
-export const WEAK_TRAINING_PHRASES = ['もう一追い欲しい','この馬なり安定','特に変化なく','力強さに欠け','この一追いで良化'];
+// 精度複合3点（v13.0）の材料。弱気語はv13.1で「この一追いで良化」を除外し4語。
+export const WEAK_TRAINING_PHRASES = ['もう一追い欲しい','この馬なり安定','特に変化なく','力強さに欠け'];
+// v13.1精度修正の係数（2026-12-29承認）。
+export const TRAINING_ARROW_BONUS = 1.5;
+export const RECENT_TOP3_BONUS = 2;
+export const ESCAPE_BOUNDARY_BONUS = 3;
+export const BOUNDARY_BONUS_CAP = 3;
 // 会場別直線長（ゴールまで、course-list-2026-12-22）。門別は内218/外330、大井は内286/外右386/外左300のため
 // 240m以下に該当しない側（外）で扱い減点しない。帯広はばんえいのため対象外。
 export const STRAIGHT_LENGTH: Record<string, number> = {
@@ -46,6 +58,23 @@ export function isCloser(horse: any): boolean {
   }
   if (ratios.length < 2) return false;
   return ratios.reduce((a, b) => a + b, 0) / ratios.length >= 0.7;
+}
+
+export function hasTrainingUpArrow(horse: any): boolean {
+  const summary = String(horse?.trainingNote || '').split('\n')[0] || '';
+  return /[↗↑]\s*$/.test(summary.trim());
+}
+export function isEscape(horse: any): boolean {
+  if (String(horse?.runningStyle || '') === '逃') return true;
+  const runs = Array.isArray(horse?.pastRunEvidence) ? horse.pastRunEvidence : [];
+  const ratios: number[] = [];
+  for (const r of runs.slice(0, 5)) {
+    const positions = (Array.isArray(r?.positions) ? r.positions : []).filter((x: any) => finite(x) !== null && Number(x) > 0);
+    const n = Number(r?.fieldSize);
+    if (positions.length && n >= 2) ratios.push(Number(positions[0]) / n);
+  }
+  if (ratios.length < 2) return false;
+  return ratios.reduce((a, b) => a + b, 0) / ratios.length <= 0.15;
 }
 
 const clamp = (x: number, l: number, u: number) => Math.max(l, Math.min(u, x));
@@ -108,6 +137,43 @@ export function coreScore(horse: any, options: MainRankingOptions = {}): number 
     + (training === null ? 0 : clamp((training - 70) / 7, -2.8, 3.2))
     + (comment === null ? 0 : clamp((comment - 55) / 10, -2.2, 2.8))
     - (options.missingPenalty ?? 0) * missingCount;
+}
+
+// 精度補正（v13.0複合3点＋v13.1追加分）。補正前モデル順位・朝人気（オッズ順）・
+// 近走指数順位で判定する。本予想と大井専用モデル（oiModel.ts）で共用し、
+// 係数の二重管理を避ける。rows は _modelScore を持つ行（null可）。
+export function accuracyAdjustments(rows: any[], meta: any, marketReady: boolean) {
+  const oddsOf = (h: any) => cappedOddsValue(h?.odds);
+  const active = rows.filter((h: any) => !nonStarter(h));
+  const preOrder = rows.filter((h: any) => h._modelScore !== null && h._modelScore !== undefined)
+    .slice().sort((a: any, b: any) => b._modelScore - a._modelScore || Number(a.umaban) - Number(b.umaban));
+  const preRank = new Map<string, number>(preOrder.map((h: any, i: number) => [String(h.id), i + 1]));
+  const popOrder = marketReady ? active.slice().sort((a: any, b: any) => (oddsOf(a) ?? Infinity) - (oddsOf(b) ?? Infinity) || Number(a.umaban) - Number(b.umaban)) : [];
+  const popularity = new Map<string, number>(popOrder.map((h: any, i: number) => [String(h.id), i + 1]));
+  // 近走指数のレース内順位（同値は同順位）。
+  const recentValues = active.map((h: any) => finite(h._recentIndex)).filter((v: any): v is number => v !== null);
+  const recentRankOf = (h: any) => {
+    const v = finite(h._recentIndex);
+    return v === null ? null : 1 + recentValues.filter((x: number) => x > v).length;
+  };
+  const straight = STRAIGHT_LENGTH[String(meta?.track || '')];
+  const out = new Map<string, { adj: number; detail: any }>();
+  for (const h of rows) {
+    const weak = hasWeakTrainingPhrase(h) ? -6 : 0;
+    const closer = straight !== undefined && straight <= 240 && isCloser(h) ? -4 : 0;
+    const pr = preRank.get(String(h.id)), pop = popularity.get(String(h.id));
+    const boundary = pr !== undefined && pr >= 6 && pr <= 7;
+    const swap = boundary && pop !== undefined && pop <= 5 ? 3 : 0;
+    const escape = boundary && isEscape(h) ? ESCAPE_BOUNDARY_BONUS : 0;
+    // 人気境界と逃げ境界が重なっても二重適用しない（合計+3で頭打ち）。
+    const boundaryBonus = Math.min(BOUNDARY_BONUS_CAP, swap + escape);
+    const arrow = hasTrainingUpArrow(h) ? TRAINING_ARROW_BONUS : 0;
+    const recentRank = recentRankOf(h);
+    const recentTop3 = recentRank !== null && recentRank <= 3 ? RECENT_TOP3_BONUS : 0;
+    const adj = weak + closer + boundaryBonus + arrow + recentTop3;
+    out.set(String(h.id), { adj, detail: { weak, closer, swap, escape, boundaryBonus, arrow, recentTop3, preRank: pr ?? null, popularity: pop ?? null, recentRank } });
+  }
+  return out;
 }
 
 const percentileRanks = (rows: any[], key: (h: any) => number | null) => {
@@ -188,24 +254,15 @@ export function calculateMainRanking(computed: any[], meta: any, options: MainRa
       _formOnlyRanking: formOnly,
     };
   });
-  // 精度複合3点（v13.0）: 補正前順位と朝人気（オッズ順）で判定し最終点へ加減点。
-  // 6-7位判定は市場混合前のモデル順位（検証時のモデル順位に合わせる）。
-  const preOrder = scored.filter((h: any) => h._modelScore !== null && h._modelScore !== undefined)
-    .slice().sort((a: any, b: any) => b._modelScore - a._modelScore || Number(a.umaban) - Number(b.umaban));
-  const preRank = new Map<string, number>(preOrder.map((h: any, i: number) => [String(h.id), i + 1]));
-  const popOrder = marketReady ? active.slice().sort((a: any, b: any) => oddsOf(a)! - oddsOf(b)! || Number(a.umaban) - Number(b.umaban)) : [];
-  const popularity = new Map<string, number>(popOrder.map((h: any, i: number) => [String(h.id), i + 1]));
-  const straight = STRAIGHT_LENGTH[String(meta?.track || '')];
+  // 精度補正（v13.0複合3点＋v13.1）: 6-7位判定は市場混合前のモデル順位
+  // （検証時のモデル順位に合わせる）。詳細は accuracyAdjustments 参照。
+  const accuracy = accuracyAdjustments(scored, meta, marketReady);
   const adjusted = scored.map((h: any) => {
     if (h._blendScore === null) return { ...h, _accuracyAdj: 0, _accuracyAdjDetail: null };
-    const weak = hasWeakTrainingPhrase(h) ? -6 : 0;
-    const closer = straight !== undefined && straight <= 240 && isCloser(h) ? -4 : 0;
-    const pr = preRank.get(String(h.id)), pop = popularity.get(String(h.id));
-    const swap = pr !== undefined && pr >= 6 && pr <= 7 && pop !== undefined && pop <= 5 ? 3 : 0;
-    const adj = weak + closer + swap;
+    const { adj, detail } = accuracy.get(String(h.id)) || { adj: 0, detail: null };
     const final = h._blendScore + adj;
     return { ...h, _blendScore: final, _winScore: final, _selectionScore: final, _placeScore: final,
-      _accuracyAdj: adj, _accuracyAdjDetail: { weak, closer, swap, preRank: pr ?? null, popularity: pop ?? null } };
+      _accuracyAdj: adj, _accuracyAdjDetail: detail };
   });
   const sorted = adjusted.filter((h: any) => h._blendScore !== null)
     .slice().sort((a: any, b: any) => b._blendScore - a._blendScore || Number(a.umaban) - Number(b.umaban));

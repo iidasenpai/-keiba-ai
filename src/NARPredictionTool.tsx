@@ -36,6 +36,7 @@ import { clone, resultIssues, predictionView, sameField, orderedPrediction, chro
 import { advanceBatchFlush } from './batchPersist';
 import { JOURNAL_INDEX_KEY, journalKey, parseJournalIndex, planJournalWrites, mergeJournalRecords } from './batchJournal';
 import { packArchiveRecord, unpackArchiveRecord } from './archivePacking';
+import { ARCHIVE_BUCKET_COUNT, archiveBucketKey, planArchiveChunkWrites, orderArchiveRecords } from './archiveChunks';
 import { assessShobu, normalizeGomaAxis, shobuFromLock } from './shobuRace';
 import { FRAME_COLORS, formatEv, formatOdds, formatPct, hardnessLabel, minutesUntilStart, nextRaceNo, rankingRows, savedAtLabel, shiftTime } from './predictionView';
 
@@ -331,6 +332,9 @@ export default function NARPredictionTool() {
   const automaticSave = useRef<Promise<void>|null>(null);
   const storageRevision = useRef(0);
   const archiveWritten = useRef<any[]|null>(null);
+  // 保存安定化2(2026-12-29): アーカイブ256分割へ移行済みか。
+  const archiveMigrated = useRef(false);
+  const [batchFlushing,setBatchFlushing]=useState(false);
   const [storageReady, setStorageReady] = useState(false);
   // 起動高速化: 画面表示（loaded）と保存レース展開完了（storageReady）を分離する。
   // 展開が終わるまで保存系は一切書かない（persist側でも二重に止める）。
@@ -419,11 +423,23 @@ export default function NARPredictionTool() {
       if (merged.restored > 0) nextRaces = merged.records;
     }
     const revision = storageRevision.current;
-    const snapshot = { schemaVersion: 3, revision: revision+1, updatedAt: new Date().toISOString(), state, archiveKey:'nar-saved-races' };
+    // 保存安定化2(2026-12-29): 全件アーカイブの再圧縮をやめ、変更があった
+    // バケット（256分割）だけを1つずつ順番に圧縮・書き込みする。
+    // バケットを先に書き、snapshot（並び順orderIds入り）を最後に書くため、
+    // 途中で落ちても旧snapshot＋旧アーカイブ／ジャーナルから復元できる。
+    // 旧アーカイブ nar-saved-races は消さずに残す。
+    const plan = planArchiveChunkWrites(archiveWritten.current, nextRaces, archiveMigrated.current);
+    for (const [bucket, rows] of plan.bucketsToWrite) {
+      const encoded = await encodeArchive(rows);
+      await window.storage.setMany({ [archiveBucketKey(bucket)]: encoded });
+      // バケットごとに息継ぎし、画面ブロックとメモリピークを避ける。
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    const snapshot = { schemaVersion: 3, revision: revision+1, updatedAt: new Date().toISOString(), state, archiveKey:'nar-saved-races', archiveBuckets: ARCHIVE_BUCKET_COUNT, orderIds: plan.orderIds };
     const values:any = { [SNAPSHOT_KEY]: JSON.stringify(snapshot), 'nar-tool-state': JSON.stringify(state) };
-    if (archiveWritten.current !== nextRaces) values['nar-saved-races'] = await encodeArchive(nextRaces);
     if (migrationBackup.current) values['nar-v11-migration-info'] = JSON.stringify(migrationBackup.current);
     await window.storage.setMany(values, revision);
+    archiveMigrated.current = true;
     migrationBackup.current = null;
     archiveWritten.current = nextRaces;
     storageRevision.current = revision+1;
@@ -502,12 +518,27 @@ export default function NARPredictionTool() {
         // ここで画面を表示する。保存レースが揃うまでヘッダーに読込中表示を出し、
         // 保存系の操作はstorageReadyが立つまで止める（印は読込完了後に確定）。
         setLoaded(true);
-        const saved = archive?.schemaVersion===1 ? { value: JSON.stringify(archive.savedRaces) } : { value:(await window.storage.getMany(['nar-saved-races']))['nar-saved-races'] };
+        // 保存安定化2(2026-12-29): 256分割アーカイブがあればバケットを
+        // 1つずつ展開する（全件文字列を一度に持たない）。無ければ従来通り。
+        let chunkItems: any[] | null = null;
+        if (archive?.archiveBuckets) {
+          const keys = Array.from({length: archive.archiveBuckets}, (_,b)=>archiveBucketKey(b));
+          const bucketValues = await window.storage.getMany(keys);
+          chunkItems = [];
+          for (const key of keys) {
+            const text = bucketValues[key];
+            if (text) chunkItems.push(...await decodeArchive(text));
+            await new Promise(resolve=>setTimeout(resolve,0));
+          }
+          chunkItems = orderArchiveRecords(chunkItems, archive.orderIds);
+          archiveMigrated.current = true;
+        }
+        const saved = chunkItems ? { value: 'chunks' } : archive?.schemaVersion===1 ? { value: JSON.stringify(archive.savedRaces) } : { value:(await window.storage.getMany(['nar-saved-races']))['nar-saved-races'] };
         if (archive?.schemaVersion>=2 && !saved.value) throw new Error('保存レースが見つかりません。既存データを保護するため読込を中止しました');
         if (cancelled) return;
         let baseRecords: any[] = [];
         if (saved && saved.value) {
-          const items = await decodeArchive(saved.value);
+          const items = chunkItems ?? await decodeArchive(saved.value);
           if (cancelled) return;
           if (Array.isArray(items) && items.length) {
             // Preserve historical objects byte-for-byte in meaning; no silent factor migration.
@@ -3887,7 +3918,9 @@ export default function NARPredictionTool() {
     const finish=async(results,cancelled=false)=>{
       let finalResults=results;
       if(deferredPersist.current){
+        setBatchFlushing(true);
         const flushed=await flushDeferredPersist();
+        setBatchFlushing(false);
         if(!flushed.ok)finalResults=[...results,{ok:false,label:'保存',error:`計算済みレースの保存に失敗しました（画面上には保持されています。自動保存が再試行します）: ${flushed.error}`}];
       }
       batchRunning.current=false;
@@ -3915,13 +3948,10 @@ export default function NARPredictionTool() {
       const results=[...task.results,{...result,label:`${draft.meta.track}${draft.meta.raceNo}R`}];
       const isLast=task.index+1>=task.drafts.length;
       const step=advanceBatchFlush({sinceFlush:task.sinceFlush||0},{success:!!result.ok,isLast,cancelled:batchCancel.current});
-      // 数レースごとの分割保存。失敗したらそこで止め、未保存分は
-      // メモリ保持＋自動保存の再試行に委ねる（計算を続けて未保存を増やさない）。
-      if(step.flush&&!isLast&&!batchCancel.current&&deferredPersist.current){
-        const flushed=await flushDeferredPersist();
-        if(!flushed.ok){await finish([...results,{ok:false,label:'保存',error:`途中の保存に失敗したため中止しました（計算済み分は画面上に保持され、自動保存が再試行します）: ${flushed.error}`}],true);return;}
-        setSavedRaces(live.current.savedRaces);
-      }
+      // 保存安定化2(2026-12-29): 途中の全件flushはしない。計算済みレースは
+      // 1件ずつジャーナルへ書かれているため、途中で落ちても再起動時に
+      // 復元できる。アーカイブ書き込みは終了時に1回だけ（256分割の
+      // 変更バケットのみ）行い、途中flushによる再描画・再計算も止める。
       // 保存安定化(2026-12-25): レースごとにブラウザへ息継ぎを入れ、
       // 進捗表示の描画とメモリ回収の機会を作る（計算結果は不変）。
       await new Promise(resolve=>setTimeout(resolve,30));
@@ -3930,12 +3960,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-29・予想ページ刷新（精度修正v13.1）</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-29・保存安定化2（予想ページ刷新・精度修正v13.1）</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-29・予想ページ刷新（精度修正v13.1）</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-29・保存安定化2（予想ページ刷新・精度修正v13.1）</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -4616,7 +4646,7 @@ export default function NARPredictionTool() {
       </section>
       </fieldset>
       <footer className="workspace-footer"><PixelHorse size={24}/><span>NAR NOTE</span><p>予想と結果を記録して、自分の得意を知る。</p><a href="?rescue=1" style={{fontSize:11,opacity:.6}}>保存データの救出</a><button onClick={()=>window.scrollTo({top:0,behavior:"smooth"})}>先頭へ ↑</button></footer>
-      {batchTask&&<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div className="rounded-xl bg-white p-5 text-sm"><p>一括予想・保存中 {batchTask.index+1} / {batchTask.drafts.length}</p><p className="mt-2">完了まで画面を開いたままにしてください。</p><button onClick={()=>{batchCancel.current=true;}} className="mt-3 rounded border px-4 py-2">現在の保存後に中止</button></div></div>}
+      {batchTask&&<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"><div className="rounded-xl bg-white p-5 text-sm"><p>一括予想・保存中 {Math.min(batchTask.index+1,batchTask.drafts.length)} / {batchTask.drafts.length}</p>{batchFlushing?<p className="mt-2 font-bold">計算済みレースを保存領域へ書き込んでいます。画面を閉じずにお待ちください。</p>:<p className="mt-2">1レースずつ記録しています。完了まで画面を開いたままにしてください。</p>}<button onClick={()=>{batchCancel.current=true;}} className="mt-3 rounded border px-4 py-2">現在の保存後に中止</button></div></div>}
     </div>
   );
 }

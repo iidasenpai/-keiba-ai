@@ -317,3 +317,62 @@ body{background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased
 .nar-app.night .flow-pace-bar{background:#453a75}
 .nar-app.night .flow-pace-bar>div{background:#a78bfa}
 .nar-app.night .flow-pace-scale{color:#cfc4f5}
+
+/* 予想ページ刷新(2026-12-29): 全馬ランキング1画面表示。白カード+濃い文字・高コントラスト厳守 */
+.pred-venue-head{display:flex;align-items:center;gap:8px;margin:10px 2px 2px;font-size:18px;color:#0f172a}
+.pred-venue-head span{font-size:13px;font-weight:700;color:#475569}
+.pred-venue-dot{width:11px;height:11px;border-radius:999px;background:#c0392b;flex:none}
+.pred-chip.race{display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.15;padding:7px 10px}
+.pred-chip-main{font-size:15px;font-weight:900;display:flex;align-items:center;gap:4px}
+.pred-chip-time{font-size:11px;font-weight:700;color:#475569}
+.pred-chip.race[aria-current="true"] .pred-chip-time{color:#dbeafe}
+.pred-chip.race.next{background:#1c1917!important;color:#ffffff!important;border-color:#1c1917!important}
+.pred-chip.race.next .pred-chip-time{color:#e7e5e4}
+.pred-next-badge{background:#f59e0b;color:#1c1917;font-size:10px;font-weight:900;border-radius:4px;padding:1px 4px}
+.pred-card{background:#ffffff;color:#0f172a;border:1.5px solid #cbd5e1;border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(15,23,42,.08)}
+.pred-card.next{border:2px solid #c0392b}
+.pred-card-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.pred-race-badge{background:#c0392b;color:#ffffff;font-weight:900;font-size:15px;border-radius:7px;padding:3px 9px}
+.pred-next-label{background:#fbbf24;color:#1c1917;font-weight:900;font-size:12px;border-radius:6px;padding:3px 8px}
+.pred-race-name{font-weight:900;font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+.pred-hardness{border:1.5px solid #334155;color:#0f172a;font-weight:900;font-size:12px;border-radius:999px;padding:2px 10px;background:#f8fafc}
+.pred-hardness.strong{background:#fbbf24;border-color:#b45309;color:#1c1917}
+.pred-start{font-weight:900;font-size:19px}
+.pred-start small{font-size:11px;font-weight:700;color:#475569;margin-left:2px}
+.pred-deadline{color:#c0392b;font-weight:900;font-size:13px;white-space:nowrap}
+.pred-card-sub{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px;font-weight:700;color:#334155}
+.pred-bet-time{border:1.5px solid #94a3b8;border-radius:6px;padding:1px 8px;background:#f8fafc;color:#0f172a}
+.pred-saved{margin-left:auto;font-size:12px;color:#475569}
+.pred-table-wrap{margin-top:10px;overflow-x:auto}
+.pred-table{width:100%;border-collapse:collapse;font-size:13.5px;color:#0f172a}
+.pred-table th{font-size:11.5px;font-weight:800;color:#334155;text-align:right;padding:5px 4px;border-top:2px solid #0f172a;border-bottom:1px solid #cbd5e1;white-space:nowrap}
+.pred-table th:first-child,.pred-table th:nth-child(2){text-align:center}
+.pred-table th.pred-th-name{text-align:left}
+.pred-table td{padding:6px 4px;border-bottom:1px solid #e2e8f0;vertical-align:middle;white-space:nowrap}
+.pred-mark{text-align:center;font-size:16px;font-weight:900;width:26px}
+.pred-frame{display:inline-flex;align-items:center;justify-content:center;min-width:27px;height:24px;padding:0 4px;border:1.5px solid;border-radius:5px;font-weight:900;font-size:13px}
+.pred-name{font-weight:800;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.pred-status{margin-left:6px;font-size:11px;font-weight:900;color:#c0392b}
+.pred-num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:#1e293b}
+.pred-num.strong{font-weight:900;color:#0f172a}
+.pred-ev-hot{font-weight:900;color:#b91c1c;background:#fef2f2}
+.pred-row-top{background:#fffbeb}
+.pred-row-out{color:#64748b}
+.pred-row-out .pred-name{color:#64748b}
+.pred-card-note{margin-top:8px;font-size:11px;line-height:1.6;color:#475569}
+.pred-details{background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px}
+.pred-details>summary{cursor:pointer;font-weight:900;font-size:13px;color:#0f172a}
+.nar-app.night .pred-venue-head{color:#ffffff}
+.nar-app.night .pred-venue-head span{color:#cfc4f5}
+.nar-app.night .pred-card{background:#241d3f;color:#ffffff;border-color:#574a8f}
+.nar-app.night .pred-card-sub{color:#e7e2ff}
+.nar-app.night .pred-table{color:#ffffff}
+.nar-app.night .pred-table th{color:#e7e2ff;border-top-color:#ffffff;border-bottom-color:#574a8f}
+.nar-app.night .pred-table td{border-bottom-color:#3b3266}
+.nar-app.night .pred-num{color:#e7e2ff}
+.nar-app.night .pred-num.strong{color:#ffffff}
+.nar-app.night .pred-row-top{background:#332a5c}
+.nar-app.night .pred-card-note{color:#cfc4f5}
+.nar-app.night .pred-details{background:#241d3f;border-color:#574a8f}
+.nar-app.night .pred-details>summary{color:#ffffff}
+.nar-app.night .pred-chip-time{color:#cfc4f5}

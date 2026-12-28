@@ -37,6 +37,7 @@ import { advanceBatchFlush } from './batchPersist';
 import { JOURNAL_INDEX_KEY, journalKey, parseJournalIndex, planJournalWrites, mergeJournalRecords } from './batchJournal';
 import { packArchiveRecord, unpackArchiveRecord } from './archivePacking';
 import { assessShobu, normalizeGomaAxis, shobuFromLock } from './shobuRace';
+import { FRAME_COLORS, formatEv, formatOdds, formatPct, hardnessLabel, minutesUntilStart, nextRaceNo, rankingRows, savedAtLabel, shiftTime } from './predictionView';
 
 // ---- 地方競馬 8枠カラー ----
 const WAKU_COLORS = {
@@ -301,6 +302,9 @@ export default function NARPredictionTool() {
   const [reviewRaceId, setReviewRaceId] = useState<string | null>(null);
   const [workspaceView,setWorkspaceView]=useState<'race'|'prediction'|'performance'>('race');
   const [nightMode,setNightMode]=useState(false);
+  // 予想ページの「次のレース」「締切まで残り分」表示用。表示専用で計算には使わない。
+  const [nowTick,setNowTick]=useState(()=>Date.now());
+  useEffect(()=>{const t=setInterval(()=>setNowTick(Date.now()),30000);return ()=>clearInterval(t);},[]);
   const [evidenceOpen,setEvidenceOpen]=useState(false);
   const [uncertaintyOpen,setUncertaintyOpen]=useState(false);
   const [analysisTab, setAnalysisTab] = useState<"review"|"conditions"|"backtest">("review");
@@ -3671,6 +3675,15 @@ export default function NARPredictionTool() {
   const predNavCurrent = predNav.anchor && predNav.anchor===raceDate ? normalizeTrackName(track) : "";
   const predNavTrack = predNavCurrent && predNav.tracks.includes(predNavCurrent) ? predNavCurrent : (predNav.tracks[0] || "");
   const predNavRaces: [number, any][] = predNavTrack ? [...(predNav.byTrack.get(predNavTrack)?.entries() || [])].sort((a,b)=>a[0]-b[0]) : [];
+  // 予想ページ刷新(2026-12-29): レースタブの発走時刻・次のレース強調と、
+  // 全馬ランキング表の行データ。表示専用で印・順位・保存は不変。
+  const startTimeOf=(r:any)=>r?.scheduledStart?new Date(r.scheduledStart).toLocaleTimeString('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}):null;
+  const predNextRaceNo=nextRaceNo(predNavRaces.map(([n,r])=>({raceNo:n,startTime:startTimeOf(r)})),predNav.anchor,new Date(nowTick));
+  const predRows=rankingRows(ranked);
+  const predMinutesLeft=minutesUntilStart(raceDate,startTime,new Date(nowTick));
+  const predIsNext=predNextRaceNo!==null&&predNavTrack===predNavCurrent&&Number(raceNo)===predNextRaceNo;
+  const predHardness=hardnessLabel(raceAnalytics.label,predRows[0]?.winRate,predRows[1]?.winRate);
+  const predSavedLabel=savedAtLabel(displayedLock?.lockedAt,raceDate);
   const goPredVenue = (t:string) => {
     const races = predNav.byTrack.get(t);
     if (!races || !races.size) return;
@@ -3917,12 +3930,12 @@ export default function NARPredictionTool() {
     })().catch(e=>{void finish([...task.results,{ok:false,label:`${draft.meta.track}${draft.meta.raceNo}R`,error:e.message}],true);});
   },[batchTask]);
 
-  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-29・精度修正v13.1</p></main>;
+  if (!loaded) return <main className="min-h-screen bg-gray-100 p-6 text-gray-900"><h1 className="text-lg font-bold">地方競馬AI予想帳</h1><p role="status" className="mt-4">読み込んでいます…</p><p className="mt-2 text-xs">更新 2026-12-29・予想ページ刷新（精度修正v13.1）</p></main>;
 
   return (
     <div className={`nar-app min-h-screen text-gray-900 pb-28${nightMode?' night':''}`}>
       <fieldset disabled={!!batchTask} className="contents">
-      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-29・精度修正v13.1</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
+      <header className="workspace-header"><div className="workspace-header-inner"><div className="workspace-brand"><span className="brand-emblem" aria-hidden="true"><PixelHorse size={29}/></span><div><b>NAR <span>NOTE</span></b><small>地方競馬AI予想帳</small></div></div><span className="header-personal">PERSONAL RACING JOURNAL</span><span style={{fontSize:10,opacity:.65,whiteSpace:'nowrap'}}>更新 2026-12-29・予想ページ刷新（精度修正v13.1）</span>{archiveState==='loading'&&<span role="status" style={{fontSize:10,whiteSpace:'nowrap',background:'#fff3cd',borderRadius:999,padding:'2px 8px'}}>保存レース読込中…</span>}<button type="button" className="theme-toggle" onClick={()=>setNightMode(v=>!v)} aria-label={nightMode?"昼表示に切り替え":"夜表示に切り替え"}>{nightMode?"☀ 昼表示":"☾ 夜表示"}</button>{status&&<span role="status" className="header-status">{status}</span>}</div></header>
       <nav className="workspace-nav" aria-label="メインメニュー"><div><button aria-current={workspaceView==='race'?'page':undefined} onClick={()=>{setWorkspaceView('race');window.scrollTo({top:0,behavior:'smooth'});}}>入力</button><button aria-current={workspaceView==='prediction'?'page':undefined} onClick={()=>{setWorkspaceView('prediction');window.scrollTo({top:0,behavior:'smooth'});}}>予想</button><button aria-current={workspaceView==='performance'?'page':undefined} onClick={()=>{setWorkspaceView('performance');window.scrollTo({top:0,behavior:'smooth'});}}>成績を見る</button><button onClick={()=>{setWorkspaceView('race');setTimeout(()=>document.getElementById('import-section')?.scrollIntoView({behavior:'smooth'}),0);}}>データ読込</button><button onClick={()=>{setWorkspaceView('race');setSavedRacesOpen(true);setTimeout(()=>document.getElementById('saved-section')?.scrollIntoView({behavior:'smooth'}),0);}}>保存データ</button></div></nav>
       {workspaceView==='performance'&&<Suspense fallback={<div className="dashboard-loading" role="status">成績を集計しています…</div>}><PerformanceDashboard records={savedRaces} onBack={()=>setWorkspaceView('race')}/></Suspense>}
       {workspaceView==='prediction'&&(
@@ -3935,21 +3948,51 @@ export default function NARPredictionTool() {
         <div className="pred-nav-row" role="tablist" aria-label="会場">
           {predNav.tracks.map((t)=><button key={t} type="button" role="tab" className="pred-chip" aria-current={t===predNavCurrent?'true':undefined} onClick={()=>goPredVenue(t)}>{t}</button>)}
         </div>
+        {predNavTrack&&<div className="pred-venue-head"><span className="pred-venue-dot" aria-hidden="true" /><b>{predNavTrack}</b><span>{predNavRaces.length}レース</span></div>}
         {predNavRaces.length>0&&(
         <div className="pred-nav-row races" role="tablist" aria-label="レース番号">
-          {predNavRaces.map(([n,r])=>{const s=r.predictionLock?shobuFromLock(r.predictionLock):null;const isShobu=s?.status==='shobu';return <button key={n} type="button" role="tab" className="pred-chip race" aria-current={(r.id===activeSavedRaceId||(predNavTrack===predNavCurrent&&predNavCurrent!==''&&n===Number(raceNo)))?'true':undefined} aria-label={isShobu?`${n}R 勝負レース`:undefined} title={isShobu?`${r.raceName?`${r.raceName} ／ `:''}🔥勝負レース（検証中）：◎${s.headUmaban}番 Combined勝率${s.headProbability!==null?(s.headProbability*100).toFixed(1):'-'}%・ごま軸${s.gomaAxis}番と一致（表示のみ）`:(r.raceName||undefined)} onClick={()=>{if(r.id!==activeSavedRaceId)loadSavedRace(r,false);}}>{n}R{isShobu&&<span aria-hidden="true">🔥</span>}</button>;})}
+          {predNavRaces.map(([n,r])=>{const s=r.predictionLock?shobuFromLock(r.predictionLock):null;const isShobu=s?.status==='shobu';const st=startTimeOf(r);const isNext=n===predNextRaceNo;return <button key={n} type="button" role="tab" className={`pred-chip race${isNext?' next':''}`} aria-current={(r.id===activeSavedRaceId||(predNavTrack===predNavCurrent&&predNavCurrent!==''&&n===Number(raceNo)))?'true':undefined} aria-label={isShobu?`${n}R 勝負レース`:isNext?`${n}R 次のレース`:undefined} title={isShobu?`${r.raceName?`${r.raceName} ／ `:''}🔥勝負レース（検証中）：◎${s.headUmaban}番 Combined勝率${s.headProbability!==null?(s.headProbability*100).toFixed(1):'-'}%・ごま軸${s.gomaAxis}番と一致（表示のみ）`:(r.raceName||undefined)} onClick={()=>{if(r.id!==activeSavedRaceId)loadSavedRace(r,false);}}><span className="pred-chip-main">{n}R{isNext&&<span className="pred-next-badge" aria-hidden="true">次</span>}{isShobu&&<span aria-hidden="true">🔥</span>}</span>{st&&<span className="pred-chip-time">{st}</span>}</button>;})}
         </div>)}
       </div>
       )}
-      {raceAnalytics.marked.length > 0 ? (<>
-        <div className="pred-readable mx-3 mt-3 rounded-xl border border-indigo-200 bg-white p-3 shadow-sm">
-          <div className="mb-2 flex items-center justify-between gap-2"><div><div className="font-black text-indigo-900">🎯 本予想（印・順位）</div><div className="mt-0.5 text-[10px] text-gray-400">{ranked.some((h:any)=>h._formOnlyRanking)?'タイム指数がない開催のため、過去走フォーム点のみで順位・印を付けています（検証待ち・参考）':'順位は基礎点と近走指数の平均（ブレンド）で決定'}。13頭以上は8頭まで印を表示（保存済みレースは保存時の計算のまま{predictionDisplay.marklessLockFallback?'。ただしこのレースは保存時に印が付いていなかったため、現在の計算で表示しています':''}）</div></div><div className="shrink-0 text-[10px] font-bold text-indigo-500">印順</div></div>
-          <div className="space-y-2">
-            {raceAnalytics.marked.map((h)=><div key={`pred-card-${h.id}`} className="pred-horse-row rounded-xl border p-3">
-              <div className="flex items-center gap-3"><div className="text-2xl font-black text-indigo-800">{h._displayMark}</div><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><span className="pred-umaban rounded-full px-2 py-0.5 text-xs font-black">{h.umaban}</span><span className="truncate text-sm font-black text-gray-900">{h.name}</span></div><div className="pred-meta mt-1 flex flex-wrap gap-x-3 gap-y-1"><span>総合 <b className="text-gray-900">{h._finalScore?.toFixed(1) ?? "-"}</b></span><span className="text-rose-700">未校正WIN <b>{h._winRate!==undefined?`${Math.round(Number(h._winRate)*100)}%`:"-"}</b></span><span className="text-emerald-700">未校正PLACE <b>{h._placeRate!==undefined?`${Math.round(Number(h._placeRate)*100)}%`:"-"}</b></span><span>近5走 <b>{h._recentIndex!==null&&h._recentIndex!==undefined?Number(h._recentIndex).toFixed(1):"-"}</b></span><span>同場同距離 {h._recentMeta?.sameCount||0}本</span>{normalizeTrackName(track)==="船橋"&&Math.abs(Number(h._funabashiAdj||0))>=0.05&&<span className="text-cyan-700">船橋補正 {h._funabashiAdj>0?"+":""}{Number(h._funabashiAdj).toFixed(1)}</span>}{normalizeTrackName(track)==="大井"&&![1200,1600].includes(Number(distance))&&h.oiEvidence?.referenceRank!=null&&<span className="text-blue-700">専用参考 {h.oiEvidence.referenceRank}位</span>}{normalizeTrackName(track)!=="大井"&&h.venueEvidence?.referenceRank!=null&&<span className={normalizeTrackName(track)==="盛岡"?"text-purple-700 font-bold":"text-blue-700"}>専用参考 {h.venueEvidence.referenceRank}位</span>}<span>{h.ninki||"-"}人気 / {h.odds||"-"}倍</span>{COMMENT_TRAINING_TRACKS.includes(track)&&<span className="text-orange-700">調教 <b>{h._trainingScore!==null&&h._trainingScore!==undefined?`${h.training||"B"} ${Math.round(Number(h._trainingScore))}点`:"未入力"}</b></span>}{Math.abs(Number(h._headAdj||0))>=0.05&&<span className="text-indigo-700">頭補正 {h._headAdj>0?"+":""}{Number(h._headAdj).toFixed(1)}</span>}{Math.abs(Number(h._himoAdj||0))>=0.05&&<span className="text-emerald-700">ヒモ補正 {h._himoAdj>0?"+":""}{Number(h._himoAdj).toFixed(1)}</span>}<span>期待値 <b>{h._valueScore}</b></span></div></div></div>
-            </div>)}
+      {predRows.length > 0 ? (<>
+        <div className={`pred-card mx-3 mt-3${predIsNext?' next':''}`}>
+          <div className="pred-card-head">
+            <span className="pred-race-badge">{raceNo}R</span>
+            {predIsNext&&<span className="pred-next-label">次のレース</span>}
+            <span className="pred-race-name">{raceName||`${track} ${raceNo}R`}</span>
+            <span className={`pred-hardness${predHardness==='1強'?' strong':''}`}>{predHardness}</span>
+            {startTime&&<span className="pred-start">{startTime}<small>発走</small></span>}
+            {predMinutesLeft!==null&&predMinutesLeft>=2&&<span className="pred-deadline">締切まで {predMinutesLeft-2} 分</span>}
+            {predMinutesLeft!==null&&predMinutesLeft<2&&predMinutesLeft>=-60&&<span className="pred-deadline">締切済み</span>}
           </div>
+          <div className="pred-card-sub">
+            <span>{surface==='芝'?'芝':'ダ'}{distance}m・{predRows.length}頭{going&&going!=='未確認'?`・馬場${going}`:''}</span>
+            {startTime&&shiftTime(startTime,-10)&&<span className="pred-bet-time">買い目 {shiftTime(startTime,-10)}</span>}
+            <span className="pred-saved">{predSavedLabel?`予想 ${predSavedLabel}`:'未保存（現在の計算）'}</span>
+          </div>
+          <div className="pred-table-wrap">
+          <table className="pred-table">
+            <thead><tr><th>印</th><th>馬番</th><th className="pred-th-name">馬名</th><th>勝率</th><th>3着内</th><th>人気</th><th>単勝</th><th>期待値</th><th>着</th></tr></thead>
+            <tbody>
+              {predRows.map((r)=>{const fc=r.frame?FRAME_COLORS[r.frame]:{bg:'#eee',text:'#111',border:'#999'};return <tr key={`pred-row-${r.id}`} className={r.status?'pred-row-out':r.rank!==null&&r.rank<=2?'pred-row-top':''}>
+                <td className="pred-mark">{r.mark||''}</td>
+                <td><span className="pred-frame" style={{backgroundColor:fc.bg,color:fc.text,borderColor:fc.border}}>{r.umaban}</span></td>
+                <td className="pred-name">{r.name}{r.status&&<span className="pred-status">{r.status}</span>}</td>
+                <td className="pred-num strong">{formatPct(r.winRate)}</td>
+                <td className="pred-num">{formatPct(r.placeRate)}</td>
+                <td className="pred-num">{r.ninki??'-'}</td>
+                <td className="pred-num">{formatOdds(r.odds)}</td>
+                <td className={`pred-num${r.ev!==null&&r.ev>=1?' pred-ev-hot':''}`}>{formatEv(r.ev)}</td>
+                <td className="pred-num">{r.finish??'-'}</td>
+              </tr>;})}
+            </tbody>
+          </table>
+          </div>
+          <p className="pred-card-note">勝率・3着内は未校正のモデル参考率（全馬合計 勝率100%・3着内300%）。期待値＝勝率×単勝。{ranked.some((h:any)=>h._formOnlyRanking)?'タイム指数がない開催のため過去走フォーム点のみで順位付け（参考）。':''}保存済みレースは保存時の計算のまま{predictionDisplay.marklessLockFallback?'（このレースは保存時に印がなかったため現在の計算で表示）':''}。</p>
         </div>
+        <details className="pred-details mx-3 mt-3">
+          <summary>詳細（波乱度・展開予想図・参考パネル）</summary>
         <div className="pred-readable mx-3 mt-3 rounded-xl border border-rose-200 bg-white p-3 shadow-sm">
           <div className="font-black text-rose-900">🌊 波乱度</div>
           <div className="mt-1 flex items-end gap-2"><span className="text-4xl font-black text-rose-600">{raceAnalytics.chaos}</span><span className="pb-1 text-lg font-black">{raceAnalytics.label}</span></div>
@@ -3979,6 +4022,7 @@ export default function NARPredictionTool() {
         <OiModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <VenueModelPanel horses={ranked} meta={{track,distance}} locked={!!displayedLock}/>
         <CombinedReferencePanel probabilities={combinedProbabilities} locked={!!displayedLock} shobu={shobuAssessment}/>
+        </details>
         <p className="pred-note mx-3 mt-3">全頭の詳細数値は「入力」タブにあります。この画面の表示は既存の予想計算の結果そのままで、新しい計算は追加していません。</p>
       </>) : (
         <div className="performance-empty mx-3 mt-3">
